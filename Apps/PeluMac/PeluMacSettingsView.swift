@@ -53,6 +53,7 @@ struct PeluMacSettingsView: View {
                     updatesSection
                     resourcesSection
                     aboutSection
+                    contributorsSection
                 }
             }
             .formStyle(.grouped)
@@ -345,6 +346,21 @@ struct PeluMacSettingsView: View {
             LabeledContent("版本", value: Self.appVersion)
             LabeledContent("最新用量", value: "你的 iCloud")
             LabeledContent("Mac 歷史紀錄", value: "本機保留 30 天")
+        }
+    }
+
+    private var contributorsSection: some View {
+        Section {
+            linkRow(
+                label: "@Danielweng0902",
+                systemImage: "person.crop.circle",
+                url: URL(string: "https://github.com/Danielweng0902")
+            )
+        } header: {
+            Text("貢獻者名單")
+        } footer: {
+            Text("感謝協助改善 Pelu 的貢獻者。")
+                .font(.caption)
         }
     }
 
