@@ -649,6 +649,7 @@ private struct MacMenuBarContent<BottomBar: View>: View {
     let bottomBar: () -> BottomBar
 
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismissPanel
     @AppStorage("pelu.onboardingCompleted") private var onboardingCompleted = false
     @State private var didTryOpenOnboarding = false
 
@@ -658,6 +659,7 @@ private struct MacMenuBarContent<BottomBar: View>: View {
             refreshAction: { monitor.refresh() },
             analysisAction: {
                 UserDefaults.standard.set(SettingsPane.analysis.rawValue, forKey: "pelu.mac.settingsPane")
+                dismissPanel()
                 openFrontWindow(id: PeluMacApp.settingsWindowID)
             },
             claudeRecoveryAction: monitor.claudeNeedsLogin ? {
@@ -779,9 +781,12 @@ private struct FloatingWindowConfigurator: NSViewRepresentable {
 private struct MacBottomBar: View {
     let monitor: UsageMonitor
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismissPanel
 
     var body: some View {
         Button {
+            // Close the menu bar panel so it doesn't sit over the window.
+            dismissPanel()
             openWindow(id: PeluMacApp.settingsWindowID)
             NSApp.activate()
         } label: {
