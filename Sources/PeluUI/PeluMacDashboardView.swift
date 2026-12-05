@@ -131,15 +131,9 @@ public struct PeluMacDashboardView: View {
             Spacer(minLength: 8)
             if let analysisAction {
                 Button(action: analysisAction) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chart.xyaxis.line")
-                        Text("用量分析")
-                        Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
-                    }
-                    .contentShape(Rectangle())
+                    Label("用量分析", systemImage: "chart.bar.xaxis")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(PeluTheme.brandTeal(for: colorScheme))
+                .buttonStyle(PanelPillButtonStyle())
             }
         }
         .font(.system(size: 11, weight: .medium))
@@ -201,7 +195,7 @@ private struct MacProviderTile: View {
                         .minimumScaleFactor(0.85)
                     if !isCrowded {
                         Spacer(minLength: 2)
-                        Circle().fill(metric.status.tintColor).frame(width: 5, height: 5)
+                        Circle().fill(metric.status.panelTint).frame(width: 5, height: 5)
                     }
                 }
                 Text(PercentFormatter.string(from: metric.usedPercent))
@@ -225,7 +219,7 @@ private struct MacProviderTile: View {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(isSelected ? PeluTheme.brandTeal(for: colorScheme).opacity(0.7) : stroke, lineWidth: isSelected ? 1 : 0.5)
+                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.8) : stroke, lineWidth: isSelected ? 1 : 0.5)
             }
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -285,7 +279,7 @@ private struct MacQuotaCard: View {
                         .background(.primary.opacity(0.07), in: Capsule())
                 }
                 HStack(spacing: 4) {
-                    Circle().fill(metric.status.tintColor).frame(width: 5, height: 5)
+                    Circle().fill(metric.status.panelTint).frame(width: 5, height: 5)
                     Text(metric.status.label)
                         .foregroundStyle(.secondary)
                 }
@@ -450,7 +444,7 @@ private struct MacResetCreditsRow: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: "ticket.fill")
-                .foregroundStyle(PeluTheme.teal)
+                .foregroundStyle(Color.accentColor)
             Text("\(credits.availableCount) 張重置卷可用")
                 .foregroundStyle(.primary)
             Spacer(minLength: 6)
@@ -463,7 +457,7 @@ private struct MacResetCreditsRow: View {
         .font(.system(size: 11, weight: .medium))
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
-        .background(PeluTheme.teal.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .help(helpText)
         .accessibilityElement(children: .combine)
     }
@@ -484,6 +478,30 @@ private struct MacResetCreditsRow: View {
     }
 }
 
+private extension UsageStatus {
+    /// Healthy usage follows the system accent color in the panel; caution
+    /// and warning keep their amber and coral.
+    var panelTint: Color { self == .normal ? .accentColor : tintColor }
+}
+
+/// A quiet capsule that matches the settings button beside it.
+private struct PanelPillButtonStyle: ButtonStyle {
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.titleAndIcon)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(isHovered ? .primary : .secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(.primary.opacity(configuration.isPressed ? 0.14 : (isHovered ? 0.1 : 0.06)), in: Capsule())
+            .contentShape(Capsule())
+            .onHover { isHovered = $0 }
+            .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+}
+
 private struct MacQuotaRings: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let percent: Double?
@@ -495,7 +513,7 @@ private struct MacQuotaRings: View {
             if let percent, percent.isFinite {
                 Circle()
                     .trim(from: 0, to: min(1, max(0, percent / 100)))
-                    .stroke(UsageStatus.from(percent: percent).tintColor, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                    .stroke(UsageStatus.from(percent: percent).panelTint, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             Circle()
@@ -504,7 +522,7 @@ private struct MacQuotaRings: View {
             if let elapsed {
                 Circle()
                     .trim(from: 0, to: min(1, max(0, elapsed)))
-                    .stroke(PeluTheme.sky, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .stroke(.primary.opacity(0.45), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .padding(11)
             }
@@ -537,7 +555,7 @@ private struct MacQuotaGauge: View {
                 Capsule().fill(.primary.opacity(0.08))
                 if let percent {
                     Capsule()
-                        .fill(UsageStatus.from(percent: percent).tintColor)
+                        .fill(UsageStatus.from(percent: percent).panelTint)
                         .frame(width: geometry.size.width * min(1, max(0, percent / 100)))
                 }
                 if let elapsed {
