@@ -52,7 +52,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 /// Standalone Settings window for the macOS app. Holds *all* user-facing
 /// preferences so the menu bar popover stays a clean glance surface.
 struct PeluMacSettingsView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @Bindable var monitor: UsageMonitor
     @ObservedObject var updater: PeluUpdater
 
@@ -75,7 +74,6 @@ struct PeluMacSettingsView: View {
     private static let phonePromoURL: URL? = URL(string: "https://pelu.wutoby.com/index.html#top")
 
     private var pane: SettingsPane { SettingsPane(rawValue: paneRaw) ?? .general }
-    private var teal: Color { PeluTheme.brandTeal(for: colorScheme) }
 
     var body: some View {
         NavigationSplitView {
@@ -86,7 +84,6 @@ struct PeluMacSettingsView: View {
             detail
         }
         .navigationTitle("Pelu 設定")
-        .tint(teal)
         .frame(minWidth: 780, minHeight: 560)
         .task {
             iCloudInfo = await CloudKitAccountChecker().info()
@@ -171,7 +168,11 @@ struct PeluMacSettingsView: View {
                 .font(.system(size: 22, weight: .medium))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
-                .background(teal, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(
+                    LinearGradient(colors: [Color(nsColor: .systemGray), Color(nsColor: .systemGray).opacity(0.8)],
+                                   startPoint: .top, endPoint: .bottom),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
             VStack(alignment: .leading, spacing: 3) {
                 Text(pane.title)
                     .font(.title2.weight(.semibold))
@@ -430,9 +431,9 @@ struct PeluMacSettingsView: View {
                 HStack(spacing: 14) {
                     Image(systemName: "iphone.gen3")
                         .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(teal)
+                        .foregroundStyle(Color.accentColor)
                         .frame(width: 36, height: 36)
-                        .background(teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("iPhone 版 Pelu").foregroundStyle(.primary)
                         Text("把配額帶在身上，還有 Widget 與即時動態")
@@ -546,7 +547,6 @@ private struct ProviderToggleRow: View {
 
 /// A selectable card with a preview of the style above its name.
 private struct StyleChoiceCard<Preview: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
     let title: String
     let isSelected: Bool
     let action: () -> Void
@@ -561,12 +561,12 @@ private struct StyleChoiceCard<Preview: View>: View {
                     .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(isSelected ? PeluTheme.brandTeal(for: colorScheme) : Color.secondary.opacity(0.25),
+                            .strokeBorder(isSelected ? Color.accentColor : Color.secondary.opacity(0.25),
                                           lineWidth: isSelected ? 2 : 1)
                     }
                 HStack(spacing: 5) {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(isSelected ? PeluTheme.brandTeal(for: colorScheme) : .secondary)
+                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
                     Text(title)
                         .foregroundStyle(.primary)
                 }
