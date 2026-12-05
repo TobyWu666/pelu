@@ -36,16 +36,24 @@ public enum MenuBarRings {
             : .black.withAlphaComponent(0.45)
     }
 
-    static func usedColor(_ status: UsageStatus) -> NSColor {
-        status == .normal ? .controlAccentColor : NSColor(status.tintColor)
+    /// Pelu 1.x colours: status teal / amber / coral outside, sky inside.
+    static let classicElapsedColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(PeluTheme.sky)
+            : NSColor(red: 34 / 255, green: 116 / 255, blue: 230 / 255, alpha: 1)
     }
 
-    public static func image(items: [Item]) -> NSImage {
+    static func usedColor(_ status: UsageStatus, classic: Bool) -> NSColor {
+        status == .normal && !classic ? .controlAccentColor : NSColor(status.tintColor)
+    }
+
+    /// `classic` draws the 1.x colours instead of the system accent.
+    public static func image(items: [Item], classic: Bool = false) -> NSImage {
         let width = CGFloat(items.count) * ringDiameter + CGFloat(max(0, items.count - 1)) * gap
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             for (index, item) in items.enumerated() {
                 let x = CGFloat(index) * (gap + ringDiameter)
-                draw(item, in: NSRect(x: x, y: (height - ringDiameter) / 2, width: ringDiameter, height: ringDiameter))
+                draw(item, classic: classic, in: NSRect(x: x, y: (height - ringDiameter) / 2, width: ringDiameter, height: ringDiameter))
             }
             return true
         }
@@ -54,7 +62,7 @@ public enum MenuBarRings {
         return image
     }
 
-    private static func draw(_ item: Item, in rect: NSRect) {
+    private static func draw(_ item: Item, classic: Bool, in rect: NSRect) {
         let center = NSPoint(x: rect.midX, y: rect.midY)
         let track = NSColor.labelColor.withAlphaComponent(0.16)
 
@@ -62,13 +70,13 @@ public enum MenuBarRings {
         ring(center: center, radius: outerRadius, fraction: 1, color: track)
         if let percent = item.percent, percent.isFinite {
             ring(center: center, radius: outerRadius,
-                 fraction: min(1, max(0, percent / 100)), color: usedColor(item.status))
+                 fraction: min(1, max(0, percent / 100)), color: usedColor(item.status, classic: classic))
         }
 
         let innerRadius = outerRadius - lineWidth - ringSpacing
         ring(center: center, radius: innerRadius, fraction: 1, color: track)
         if let elapsed = item.elapsed {
-            ring(center: center, radius: innerRadius, fraction: elapsed, color: elapsedColor)
+            ring(center: center, radius: innerRadius, fraction: elapsed, color: classic ? classicElapsedColor : elapsedColor)
         }
 
         let text = NSAttributedString(string: item.letter, attributes: [

@@ -42,6 +42,10 @@ final class UsageMonitor: @unchecked Sendable {
     var menuBarStyle: String {
         didSet { UserDefaults.standard.set(menuBarStyle, forKey: "pelu.menubar.style") }
     }
+    /// Rings in the 1.x teal and sky instead of the system accent.
+    var menuBarClassicColors: Bool {
+        didSet { UserDefaults.standard.set(menuBarClassicColors, forKey: "pelu.menubar.classicColors") }
+    }
 
     private let claudeFilePath: URL
     private let claudeParser = ClaudeCodeParser()
@@ -102,6 +106,7 @@ final class UsageMonitor: @unchecked Sendable {
             ud.set(true, forKey: "pelu.mac.panelProviders.grokBotAdded")
         }
         menuBarStyle = ud.string(forKey: "pelu.menubar.style") ?? "text"
+        menuBarClassicColors = ud.bool(forKey: "pelu.menubar.classicColors")
 
         claudeFilePath = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claude/usag-status.json")
@@ -555,7 +560,7 @@ struct PeluMacApp: App {
         if monitor.menuBarStyle == "rings", !rings.isEmpty {
             // One composed image: MenuBarExtra flattens its label, and a
             // single NSImage keeps the rings evenly spaced.
-            Image(nsImage: MenuBarRings.image(items: rings))
+            Image(nsImage: MenuBarRings.image(items: rings, classic: monitor.menuBarClassicColors))
         } else if !text.isEmpty {
             Text(text)
         } else {

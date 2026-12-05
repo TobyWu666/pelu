@@ -567,7 +567,7 @@ private struct MenuBarPage<Dots: View>: View {
                 StyleChoiceCard(title: "圓圈", isSelected: monitor.menuBarStyle == "rings") {
                     monitor.menuBarStyle = "rings"
                 } preview: {
-                    MenuBarPreview { Image(nsImage: MenuBarRings.image(items: monitor.menuBarPreviewRings)) }
+                    MenuBarPreview { Image(nsImage: MenuBarRings.image(items: monitor.menuBarPreviewRings, classic: monitor.menuBarClassicColors)) }
                 }
             }
             .padding(.top, 20)

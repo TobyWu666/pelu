@@ -280,10 +280,20 @@ struct PeluMacSettingsView: View {
                 StyleChoiceCard(title: "圓圈", isSelected: monitor.menuBarStyle == "rings") {
                     monitor.menuBarStyle = "rings"
                 } preview: {
-                    MenuBarPreview { Image(nsImage: MenuBarRings.image(items: menuBarPreviewRings)) }
+                    MenuBarPreview { Image(nsImage: MenuBarRings.image(items: menuBarPreviewRings, classic: monitor.menuBarClassicColors)) }
                 }
             }
             .padding(.vertical, 4)
+            if monitor.menuBarStyle == "rings" {
+                Toggle(isOn: $monitor.menuBarClassicColors) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("使用經典配色")
+                        Text("外圈用 1.x 的青綠色，內圈用天藍色，不跟系統強調色。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
         } header: {
             Text("顯示方式")
         } footer: {
