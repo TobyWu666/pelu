@@ -61,3 +61,14 @@ private func observation(_ date: Date, percent: Double = 40, reset: Date? = nil)
     #expect(recordedLater)
     #expect(history.samples.count == 4)
 }
+
+@Test func macHistoryKeepsLineThroughJitteryResetTimes() {
+    var history = MacUsageHistory()
+    let reset = historyNow.addingTimeInterval(3 * 3600)
+    // Claude's API reports the same reset with sub-second (or few-second) noise.
+    for (step, jitter) in [0, 0.52, -0.3, 4].enumerated() {
+        let date = historyNow.addingTimeInterval(Double(step) * 300)
+        history.record(observation(date, percent: 30 + Double(step), reset: reset.addingTimeInterval(jitter)), now: date)
+    }
+    #expect(Set(history.points(provider: .codex, secondary: false, since: historyNow).map(\.segment)) == [0])
+}

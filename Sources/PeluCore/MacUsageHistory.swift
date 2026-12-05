@@ -43,6 +43,10 @@ public struct MacUsageHistory: Codable, Equatable, Sendable {
     static let changedSpacing: TimeInterval = 60
     /// Spacing for unchanged values; below `gapThreshold` so flat runs stay connected.
     static let unchangedSpacing: TimeInterval = 240
+    /// Providers report the same reset a little differently each time (Claude's
+    /// API to the sub-second, Codex by a few seconds); a real reset moves it by
+    /// a whole window.
+    static let resetTolerance: TimeInterval = 600
 
     public private(set) var samples: [MacUsageSample] = []
     public init() {}
@@ -91,7 +95,7 @@ public struct MacUsageHistory: Codable, Equatable, Sendable {
                 let oldPercent = secondary ? previous.weeklyPercent : previous.usedPercent
                 let duration = secondary ? sample.secondaryWindowDurationMins : sample.primaryWindowDurationMins
                 let oldDuration = secondary ? previous.secondaryWindowDurationMins : previous.primaryWindowDurationMins
-                if sample.date.timeIntervalSince(previous.date) > Self.gapThreshold || reset != oldReset ||
+                if sample.date.timeIntervalSince(previous.date) > Self.gapThreshold || !Self.sameReset(reset, oldReset) ||
                     sample.dataSource != previous.dataSource || duration != oldDuration || percent < (oldPercent ?? percent) {
                     segment += 1
                 }
@@ -100,6 +104,14 @@ public struct MacUsageHistory: Codable, Equatable, Sendable {
             previous = sample
         }
         return result
+    }
+
+    static func sameReset(_ a: Date?, _ b: Date?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): true
+        case let (a?, b?): abs(a.timeIntervalSince(b)) < resetTolerance
+        default: false
+        }
     }
 }
 

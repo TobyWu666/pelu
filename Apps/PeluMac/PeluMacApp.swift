@@ -491,12 +491,6 @@ struct PeluMacApp: App {
             uploadSnapshotToCloud(newSnapshot)
         }
 
-        Window("Pelu 用量分析", id: "pelu-analysis") {
-            PeluMacAnalysisView(snapshot: monitor.snapshot, history: monitor.history, historyError: monitor.historyError)
-                .background(FloatingWindowConfigurator())
-        }
-        .defaultSize(width: 880, height: 700)
-
         Window("歡迎使用 Pelu", id: PeluMacApp.onboardingWindowID) {
             MacOnboardingView()
         }
@@ -623,7 +617,10 @@ private struct MacMenuBarContent<BottomBar: View>: View {
         PeluMacDashboardView(
             snapshot: monitor.snapshot,
             refreshAction: { monitor.refresh() },
-            analysisAction: { openFrontWindow(id: "pelu-analysis") },
+            analysisAction: {
+                UserDefaults.standard.set(SettingsPane.analysis.rawValue, forKey: "pelu.mac.settingsPane")
+                openFrontWindow(id: PeluMacApp.settingsWindowID)
+            },
             claudeRecoveryAction: monitor.claudeNeedsLogin ? {
                 ClaudeRecoveryWindow.shared.show(monitor: monitor)
                 monitor.recoverClaudeNow()

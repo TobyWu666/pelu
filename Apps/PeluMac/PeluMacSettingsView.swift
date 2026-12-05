@@ -6,6 +6,7 @@ import SwiftUI
 /// Settings panes, System Settings style: a sidebar on the left and one
 /// grouped form per pane on the right.
 enum SettingsPane: String, CaseIterable, Identifiable {
+    case analysis
     case general
     case menuBar
     case panel
@@ -17,6 +18,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .analysis: "用量分析"
         case .general: "一般"
         case .menuBar: "選單列"
         case .panel: "用量面板"
@@ -28,6 +30,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .analysis: "chart.xyaxis.line"
         case .general: "gearshape"
         case .menuBar: "menubar.rectangle"
         case .panel: "rectangle.grid.2x2"
@@ -39,6 +42,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
+        case .analysis: "額度用得多快、會不會用完。"
         case .general: "啟動與更新。"
         case .menuBar: "在選單列上一眼看到用量。"
         case .panel: "點選單列圖示後看到的面板。"
@@ -84,7 +88,7 @@ struct PeluMacSettingsView: View {
             detail
         }
         .navigationTitle("Pelu 設定")
-        .frame(minWidth: 780, minHeight: 560)
+        .frame(minWidth: 860, minHeight: 640)
         .task {
             iCloudInfo = await CloudKitAccountChecker().info()
         }
@@ -127,12 +131,23 @@ struct PeluMacSettingsView: View {
 
     // MARK: - Detail
 
+    @ViewBuilder
     private var detail: some View {
+        if pane == .analysis {
+            PeluMacAnalysisView(snapshot: monitor.snapshot, history: monitor.history, historyError: monitor.historyError)
+        } else {
+            settingsForm
+        }
+    }
+
+    private var settingsForm: some View {
         Form {
             Section {
                 paneHeader
             }
             switch pane {
+            case .analysis:
+                EmptyView()
             case .general:
                 launchSection
                 updatesSection

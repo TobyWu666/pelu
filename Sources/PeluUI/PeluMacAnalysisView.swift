@@ -3,13 +3,15 @@ import Charts
 import PeluCore
 import SwiftUI
 
+/// The settings window's「用量分析」pane. Answers, in order: how much is used
+/// now, whether it will run out before the reset, how usage moved over time,
+/// and when in the day it gets used.
 public struct PeluMacAnalysisView: View {
     private let snapshot: UsageSnapshot
     private let history: MacUsageHistory
     private let historyError: String?
-    @State private var provider = ProviderKind.codex
-    @State private var days = 1
-    @State private var secondary = false
+    @AppStorage("pelu.mac.analysisProvider") private var providerRaw = ProviderKind.claudeCode.rawValue
+    @AppStorage("pelu.mac.analysisDays") private var days = 7
     @State private var selectedDate: Date?
 
     public init(snapshot: UsageSnapshot, history: MacUsageHistory, historyError: String? = nil) {
@@ -22,232 +24,630 @@ public struct PeluMacAnalysisView: View {
         TimelineView(.periodic(from: Date(), by: 60)) { context in
             content(now: context.date)
         }
-        .frame(minWidth: 700, minHeight: 600)
-        .background(.background)
+    }
+
+    private var provider: ProviderKind {
+        let chosen = ProviderKind(rawValue: providerRaw) ?? .claudeCode
+        return providers.contains(chosen) ? chosen : providers.first ?? .claudeCode
+    }
+
+    private var providers: [ProviderKind] {
+        ProviderKind.allCases.filter { $0.fitsLegacyPayload || snapshot.metric(for: $0) != nil }
     }
 
     private func content(now: Date) -> some View {
         let metric = snapshot.metric(for: provider)?.effective(at: now)
+        let windows = Self.windows(for: provider, metric: metric)
         let start = now.addingTimeInterval(-Double(days) * 86400)
-        let points = history.points(provider: provider, secondary: secondary, since: start)
+        let series = windows.map { window in
+            AnalysisSeries(window: window, points: history.points(provider: provider, secondary: window.secondary, since: start))
+        }
+        let primary = series.first
+
         return ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("用量分析").font(.system(size: 28, weight: .semibold))
-                        Text("掌握額度變化與本機使用概況").foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Picker("服務", selection: $provider) {
-                        ForEach(providers) { provider in
-                            Text(provider.displayName).tag(provider)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: providers.count > 3 ? 380 : providers.count > 2 ? 300 : 230)
-                }
-                HStack(spacing: 16) {
-                    summary("目前已用", value: PercentFormatter.string(from: secondary ? metric?.weeklyPercent : metric?.usedPercent))
-                    summary("額度重置", value: (secondary ? metric?.weeklyResetDate : metric?.resetDate).map { ResetTimeFormatter.string(from: $0, now: now) } ?? "尚無資料")
-                    summary("最近測量", value: metric?.measuredAt.map { UpdatedAtFormatter.relativeString(from: $0, now: now) } ?? "尚無資料")
-                }
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text("配額使用趨勢").font(.headline)
-                        Spacer()
-                        Picker("歷史範圍", selection: $days) {
-                            Text("24 小時").tag(1)
-                            Text("7 天").tag(7)
-                            Text("30 天").tag(30)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 230)
-                    }
-                    if provider.hasSecondaryWindow {
-                        Picker("額度週期", selection: $secondary) {
-                            Text(windowPickerLabel(metric, secondary: false)).tag(false)
-                            Text(windowPickerLabel(metric, secondary: true)).tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    if points.isEmpty {
-                        ContentUnavailableView("尚無歷史資料", systemImage: "chart.xyaxis.line", description: Text("Pelu 開啟後會自動記錄新測量。資料會保留在這台 Mac，最多 30 天。"))
-                            .frame(height: 240)
-                    } else {
-                        Chart {
-                            ForEach(points) { point in
-                                LineMark(x: .value("時間", point.date), y: .value("已用 %", point.percent), series: .value("區段", point.segment))
-                                    .foregroundStyle(PeluTheme.teal)
-                                    .interpolationMethod(.linear)
-                                // Dots only help on sparse ranges; on dense ones they hide the line.
-                                if points.count <= 300 {
-                                    PointMark(x: .value("時間", point.date), y: .value("已用 %", point.percent))
-                                        .foregroundStyle(PeluTheme.teal)
-                                        .symbolSize(12)
-                                }
-                            }
-                            if let selectedDate, let point = points.min(by: { abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate)) }) {
-                                RuleMark(x: .value("選取時間", point.date))
-                                    .foregroundStyle(.secondary)
-                                    .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                                        Text("\(point.date.formatted(date: .abbreviated, time: .shortened)) · \(PercentFormatter.string(from: point.percent))")
-                                            .font(.caption.monospacedDigit())
-                                            .padding(6)
-                                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                                    }
-                            }
-                        }
-                        .chartYScale(domain: 0...100)
-                        .chartXScale(domain: start...now)
-                        .chartYAxis { AxisMarks(values: [0, 25, 50, 75, 100]) { value in
-                            AxisGridLine()
-                            AxisValueLabel { if let number = value.as(Int.self) { Text("\(number)%") } }
-                        } }
-                        .chartXSelection(value: $selectedDate)
-                        .chartOverlay { proxy in
-                            GeometryReader { geometry in
-                                Color.clear
-                                    .onContinuousHover { phase in
-                                        switch phase {
-                                        case .active(let location):
-                                            if let frame = proxy.plotFrame {
-                                                selectedDate = proxy.value(atX: location.x - geometry[frame].minX)
-                                            }
-                                        case .ended: selectedDate = nil
-                                        }
-                                    }
-                            }
-                        }
-                        .frame(height: 240)
-                        .padding(.top, 20)
-                        .onContinuousHover { phase in
-                            if case .ended = phase { selectedDate = nil }
-                        }
-                    }
-                    Text("\(points.count) 筆測量 · 重置、來源切換或超過 5 分鐘未更新時斷線；數值為當時額度使用比例。")
+            VStack(alignment: .leading, spacing: 18) {
+                header
+                if let historyError {
+                    Label(historyError, systemImage: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if let historyError {
-                        Label(historyError, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                        .foregroundStyle(.orange)
+                }
+
+                section("現在用了多少", caption: "長條是已用額度，直線刻度是這個週期已經過了多少時間。長條超過刻度，代表用得比平均快。") {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(windows) { window in
+                            WindowCard(window: window, metric: metric, now: now)
+                        }
                     }
                 }
-                .padding(20)
-                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
-                if provider == .codex {
-                    tokenPanel(metric?.tokenUsage)
-                } else if provider == .cursor {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("帳單週期").font(.headline)
-                        if let reset = metric?.resetDate {
-                            let start = reset.addingTimeInterval(-Double(metric?.resolvedPrimaryWindowDurationMins ?? 0) * 60)
-                            LabeledContent("本期", value: "\(start.formatted(date: .abbreviated, time: .omitted)) – \(reset.formatted(date: .abbreviated, time: .omitted))")
+
+                section("用量走勢", caption: trendCaption(windows)) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            legend(windows)
+                            Spacer()
+                            Picker("範圍", selection: $days) {
+                                Text("24 小時").tag(1)
+                                Text("7 天").tag(7)
+                                Text("30 天").tag(30)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 210)
                         }
-                        Text("Cursor 的方案用量分成兩個額度：API 用於指定模型，Auto 涵蓋 Auto 與 Composer。兩者各自計算，都在帳單週期結束時重置。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
-                } else if provider == .grokBot {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("每週額度").font(.headline)
-                        if let reset = metric?.resetDate {
-                            let start = reset.addingTimeInterval(-Double(metric?.resolvedPrimaryWindowDurationMins ?? 0) * 60)
-                            LabeledContent("本週", value: "\(start.formatted(date: .abbreviated, time: .shortened)) – \(reset.formatted(date: .abbreviated, time: .shortened))")
+                        if series.allSatisfy({ $0.points.isEmpty }) {
+                            emptyHistory.frame(height: 220)
+                        } else {
+                            trendChart(series, start: start, now: now)
                         }
-                        Text("Grok Bot 的用量每週重置，和 Cursor 的方案額度分開計算。Pelu 透過這台 Mac 上 Cursor 登入的帳號讀取。")
-                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("工作階段").font(.headline)
-                        LabeledContent("Context 已用", value: PercentFormatter.string(from: metric?.contextWindowPercent))
-                        Text("此值反映來源回報的目前工作階段，不代表帳號配額。")
-                            .font(.caption).foregroundStyle(.secondary)
+                }
+
+                if let primary, !primary.points.isEmpty {
+                    let stats = AnalysisStats(points: primary.points, days: days, now: now)
+                    HStack(spacing: 12) {
+                        statTile("用到上限", value: stats.limitHits == 0 ? "沒有" : "\(stats.limitHits) 次",
+                                 detail: "\(primary.window.title)額度用完的次數",
+                                 tint: stats.limitHits == 0 ? nil : PeluTheme.coral)
+                        statTile(days == 1 ? "最高" : "平均每日最高", value: PercentFormatter.string(from: stats.averagePeak),
+                                 detail: days == 1 ? "24 小時內最高用量" : "每天最高用量的平均")
+                        statTile("最常用的時段", value: stats.busiestHour.map { Self.hourRange($0) } ?? "—",
+                                 detail: "額度增加最多的時段")
                     }
-                    .padding(20)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
+
+                    section(days == 1 ? "每小時最高用量" : "每天最高用量",
+                            caption: "\(primary.window.title)額度在\(days == 1 ? "每個小時" : "每一天")最高用到多少。橘色接近上限，紅色是快用完或已用完。") {
+                        peakChart(stats.peaks, start: start, now: now)
+                    }
+
+                    section("一天中什麼時候在用", caption: "把\(days == 1 ? "過去 24 小時" : "過去 \(days) 天")的\(primary.window.title)額度增加量，依時段加總。越高代表那個時段用得越多。") {
+                        hourChart(stats.hourly)
+                    }
+                }
+
+                providerSection(metric: metric, now: now)
+
+                Text("資料只存在這台 Mac，保留 30 天。Pelu 關閉或電腦睡眠時不會記錄，圖上會留白。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+        }
+        .onChange(of: providerRaw) { _, _ in selectedDate = nil }
+        .onChange(of: days) { _, _ in selectedDate = nil }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center) {
+                Text("用量分析").font(.system(size: 22, weight: .semibold))
+                Spacer(minLength: 12)
+                providerPicker
+            }
+            Text("看額度用得多快、會不會在重置前用完。").foregroundStyle(.secondary)
+        }
+    }
+
+    private var providerPicker: some View {
+            Picker("服務", selection: Binding(get: { provider.rawValue }, set: { providerRaw = $0 })) {
+                ForEach(providers) { provider in
+                    Text(provider.displayName).tag(provider.rawValue)
                 }
             }
-            .padding(28)
-        }
-        .onChange(of: provider) { _, newValue in
-            selectedDate = nil
-            if !newValue.hasSecondaryWindow { secondary = false }
-        }
-        .onChange(of: days) { _, _ in selectedDate = nil }
-        .onChange(of: secondary) { _, _ in selectedDate = nil }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
     }
 
-    private var providers: [ProviderKind] {
-        ProviderKind.allCases.filter { $0.fitsLegacyPayload || snapshot.metric(for: $0) != nil || $0 == provider }
+    // MARK: - Trend
+
+    private func trendCaption(_ windows: [AnalysisWindow]) -> String {
+        let reset = "線突然往下掉是額度重置；中間空白代表那段時間沒有量測。"
+        return windows.count > 1
+            ? "兩條線分別是\(windows.map(\.title).joined(separator: "和"))額度。" + reset
+            : "\(windows.first?.title ?? "")額度隨時間的變化。" + reset
     }
 
-    private func windowPickerLabel(_ metric: UsageMetric?, secondary: Bool) -> String {
-        let name = secondary ? "次要週期" : "主要週期"
-        guard let metric else { return name }
-        if metric.provider == .cursor { return metric.windowTitle(secondary: secondary) + " 額度" }
-        return name + " · " + metric.windowTitle(secondary: secondary)
-    }
-
-    private func summary(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 21, weight: .semibold)).monospacedDigit()
+    private func legend(_ windows: [AnalysisWindow]) -> some View {
+        HStack(spacing: 14) {
+            ForEach(windows) { window in
+                HStack(spacing: 5) {
+                    Capsule().fill(window.color).frame(width: 14, height: 4)
+                    Text(window.title + "額度").font(.caption).foregroundStyle(.secondary)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func trendChart(_ series: [AnalysisSeries], start: Date, now: Date) -> some View {
+        let hovered = selectedDate.map { date in
+            series.compactMap { s -> (AnalysisWindow, MacUsagePoint)? in
+                guard let point = s.points.min(by: { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }),
+                      abs(point.date.timeIntervalSince(date)) < max(1800, Double(days) * 3600) else { return nil }
+                return (s.window, point)
+            }
+        } ?? []
+        return Chart {
+            RuleMark(y: .value("上限", 100))
+                .foregroundStyle(PeluTheme.coral.opacity(0.5))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                .annotation(position: .top, alignment: .leading) {
+                    Text("上限").font(.caption2).foregroundStyle(PeluTheme.coral)
+                }
+            ForEach(series) { s in
+                ForEach(s.points) { point in
+                    if s.window.secondary == false {
+                        AreaMark(x: .value("時間", point.date), y: .value("已用", point.percent),
+                                 series: .value("線", "\(s.window.id)-\(point.segment)"))
+                            .foregroundStyle(LinearGradient(colors: [s.window.color.opacity(0.22), s.window.color.opacity(0.02)],
+                                                            startPoint: .top, endPoint: .bottom))
+                    }
+                    LineMark(x: .value("時間", point.date), y: .value("已用", point.percent),
+                             series: .value("線", "\(s.window.id)-\(point.segment)"))
+                        .foregroundStyle(s.window.color)
+                        .lineStyle(StrokeStyle(lineWidth: s.window.secondary ? 1.6 : 2))
+                }
+                ForEach(s.lonePoints) { point in
+                    PointMark(x: .value("時間", point.date), y: .value("已用", point.percent))
+                        .foregroundStyle(s.window.color)
+                        .symbolSize(10)
+                }
+            }
+            if let first = hovered.first {
+                RuleMark(x: .value("選取", first.1.date))
+                    .foregroundStyle(.secondary.opacity(0.6))
+                    .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(first.1.date.formatted(date: days == 1 ? .omitted : .abbreviated, time: .shortened))
+                                .foregroundStyle(.secondary)
+                            ForEach(hovered, id: \.0.id) { window, point in
+                                HStack(spacing: 5) {
+                                    Circle().fill(window.color).frame(width: 6, height: 6)
+                                    Text("\(window.title) \(PercentFormatter.string(from: point.percent))")
+                                }
+                            }
+                        }
+                        .font(.caption.monospacedDigit())
+                        .padding(7)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+                    }
+                ForEach(hovered, id: \.0.id) { window, point in
+                    PointMark(x: .value("時間", point.date), y: .value("已用", point.percent))
+                        .foregroundStyle(window.color)
+                        .symbolSize(36)
+                }
+            }
+        }
+        .chartYScale(domain: 0...105)
+        .chartXScale(domain: start...now)
+        .chartYAxis {
+            AxisMarks(values: [0, 25, 50, 75, 100]) { value in
+                AxisGridLine()
+                AxisValueLabel { if let number = value.as(Int.self) { Text("\(number)%") } }
+            }
+        }
+        .chartXAxis { timeAxis }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let location):
+                            if let frame = proxy.plotFrame {
+                                selectedDate = proxy.value(atX: location.x - geometry[frame].minX)
+                            }
+                        case .ended:
+                            selectedDate = nil
+                        }
+                    }
+            }
+        }
+        .frame(height: 220)
+        .padding(.top, 8)
+    }
+
+    private var timeAxis: some AxisContent {
+        AxisMarks(values: .automatic(desiredCount: days == 1 ? 6 : days == 7 ? 7 : 6)) { value in
+            AxisGridLine()
+            AxisValueLabel {
+                if let date = value.as(Date.self) {
+                    Text(days == 1 ? date.formatted(date: .omitted, time: .shortened)
+                                   : date.formatted(.dateTime.month(.defaultDigits).day()))
+                }
+            }
+        }
+    }
+
+    // MARK: - Peaks & hours
+
+    private func peakChart(_ peaks: [AnalysisPeak], start: Date, now: Date) -> some View {
+        Chart(peaks) { peak in
+            BarMark(x: .value("時間", peak.date, unit: days == 1 ? .hour : .day),
+                    y: .value("最高", peak.percent))
+                .foregroundStyle(Self.statusColor(peak.percent))
+                .cornerRadius(3)
+        }
+        .chartYScale(domain: 0...100)
+        .chartXScale(domain: start...now)
+        .chartYAxis {
+            AxisMarks(values: [0, 50, 100]) { value in
+                AxisGridLine()
+                AxisValueLabel { if let number = value.as(Int.self) { Text("\(number)%") } }
+            }
+        }
+        .chartXAxis { timeAxis }
+        .frame(height: 140)
+    }
+
+    private func hourChart(_ hourly: [AnalysisHour]) -> some View {
+        let top = hourly.map(\.increase).max() ?? 0
+        return Chart(hourly) { hour in
+            BarMark(x: .value("時段", "\(hour.hour)"), y: .value("增加", hour.increase))
+                .foregroundStyle(hour.increase == top && top > 0 ? PeluTheme.teal : PeluTheme.teal.opacity(0.35))
+                .cornerRadius(2)
+        }
+        .chartXScale(domain: (0..<24).map { "\($0)" })
+        .chartXAxis {
+            AxisMarks { value in
+                if let hour = value.as(String.self), let number = Int(hour), number % 3 == 0 {
+                    AxisValueLabel { Text("\(number) 點") }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine()
+                AxisValueLabel { if let number = value.as(Double.self) { Text("\(Int(number))%") } }
+            }
+        }
+        .frame(height: 120)
+    }
+
+    // MARK: - Provider detail
+
+    @ViewBuilder
+    private func providerSection(metric: UsageMetric?, now: Date) -> some View {
+        switch provider {
+        case .codex:
+            section("Token 用在哪裡", caption: "最近 24 小時有活動的 Codex 工作階段，累計送出與產生的 Token。快取輸入是重複送出的內容，費用較低。") {
+                tokenPanel(metric?.tokenUsage)
+            }
+        case .cursor:
+            section("帳單週期", caption: "Cursor 方案分成兩個額度：API 用於指定模型，Auto 涵蓋 Auto 與 Composer。兩者分開計算，都在帳單週期結束時重置。") {
+                periodRow(metric, label: "本期", now: now)
+            }
+        case .grokBot:
+            section("每週額度", caption: "Grok Bot 每週重置，和 Cursor 方案額度分開計算，透過這台 Mac 上 Cursor 登入的帳號讀取。") {
+                periodRow(metric, label: "本週", now: now)
+            }
+        case .claudeCode:
+            if let context = metric?.contextWindowPercent {
+                section("目前對話的 Context", caption: "最近一次終端機工作階段的對話長度占 Context 上限多少，滿了 Claude Code 會壓縮對話。和帳號額度無關。") {
+                    UsageBar(percent: context, color: Self.statusColor(context), marker: nil)
+                    Text(PercentFormatter.string(from: context)).font(.title3.weight(.semibold).monospacedDigit())
+                }
+            }
+        }
+    }
+
+    private func periodRow(_ metric: UsageMetric?, label: String, now: Date) -> some View {
+        Group {
+            if let reset = metric?.resetDate {
+                let start = reset.addingTimeInterval(-Double(metric?.resolvedPrimaryWindowDurationMins ?? 0) * 60)
+                LabeledContent(label, value: "\(start.formatted(date: .abbreviated, time: .omitted)) – \(reset.formatted(date: .abbreviated, time: .omitted))")
+                LabeledContent("距離重置", value: ResetTimeFormatter.remaining(until: reset, now: now) ?? "已重置")
+            } else {
+                Text("尚無資料").foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func tokenPanel(_ usage: CodexTokenUsage?) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Token 組成").font(.headline)
+        Group {
             if let usage, !usage.isEmpty {
-                let parts = [TokenPart(name: "未快取輸入", count: usage.inputTokens - usage.cachedInputTokens), TokenPart(name: "快取輸入", count: usage.cachedInputTokens), TokenPart(name: "輸出", count: usage.outputTokens)]
-                Chart(parts) { part in
-                    BarMark(x: .value("Token", part.count), y: .value("組成", "Token"))
-                        .foregroundStyle(by: .value("類型", part.name))
-                }
-                .chartForegroundStyleScale(["未快取輸入": PeluTheme.teal, "快取輸入": PeluTheme.sky, "輸出": PeluTheme.amber])
-                .chartYAxis(.hidden)
-                .chartXAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let count = value.as(Int.self) {
-                                Text(count.formatted(.number.notation(.compactName)))
-                            }
+                let parts = [
+                    TokenPart(name: "一般輸入", count: usage.inputTokens - usage.cachedInputTokens, color: PeluTheme.teal),
+                    TokenPart(name: "快取輸入", count: usage.cachedInputTokens, color: PeluTheme.sky),
+                    TokenPart(name: "輸出", count: usage.outputTokens, color: PeluTheme.amber),
+                ]
+                let total = max(1, parts.map(\.count).reduce(0, +))
+                HStack(spacing: 24) {
+                    Chart(parts) { part in
+                        SectorMark(angle: .value("Token", part.count), innerRadius: .ratio(0.62), angularInset: 1.5)
+                            .foregroundStyle(part.color)
+                            .cornerRadius(3)
+                    }
+                    .chartBackground { _ in
+                        VStack(spacing: 0) {
+                            Text(total.formatted(.number.notation(.compactName)))
+                                .font(.title3.weight(.semibold).monospacedDigit())
+                            Text("Token").font(.caption2).foregroundStyle(.secondary)
                         }
                     }
-                }
-                .frame(height: 85)
-                HStack {
-                    ForEach(parts) { part in
-                        LabeledContent(part.name, value: part.count.formatted())
-                        if part.name != "輸出" { Divider() }
+                    .frame(width: 130, height: 130)
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(parts) { part in
+                            HStack(spacing: 8) {
+                                Circle().fill(part.color).frame(width: 8, height: 8)
+                                Text(part.name)
+                                Spacer()
+                                Text(part.count.formatted(.number.notation(.compactName)))
+                                    .monospacedDigit()
+                                Text(PercentFormatter.string(from: Double(part.count) / Double(total) * 100))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 44, alignment: .trailing)
+                            }
+                        }
+                        Divider()
+                        HStack {
+                            Text("換算 API 價格約")
+                            Spacer()
+                            Text(CodexPricing.estimateUSD(for: usage).formatted(.currency(code: "USD")))
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(.secondary)
                     }
+                    .font(.callout)
                 }
-                .font(.caption.monospacedDigit())
             } else {
                 Text("尚無可用的 Token 紀錄").foregroundStyle(.secondary)
             }
-            Text("統計最近 24 小時有更新的本機工作階段累計 Token，並非今日新增量；快取輸入已從一般輸入中扣除。此區不隨上方配額時間範圍切換。")
-                .font(.caption).foregroundStyle(.secondary)
         }
-        .padding(20)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: - Building blocks
+
+    private var emptyHistory: some View {
+        ContentUnavailableView("還沒有紀錄", systemImage: "chart.xyaxis.line",
+                               description: Text("Pelu 開著的時候會自動記錄，過一陣子再回來看。"))
+    }
+
+    private func section<Content: View>(_ title: String, caption: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func statTile(_ title: String, value: String, detail: String, tint: Color? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                .foregroundStyle(tint ?? .primary)
+            Text(detail).font(.caption2).foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    static func statusColor(_ percent: Double) -> Color {
+        switch percent {
+        case ..<70: PeluTheme.teal
+        case 70..<90: PeluTheme.amber
+        default: PeluTheme.coral
+        }
+    }
+
+    static func hourRange(_ hour: Int) -> String {
+        "\(hour)–\((hour + 1) % 24) 點"
+    }
+
+    static func windows(for provider: ProviderKind, metric: UsageMetric?) -> [AnalysisWindow] {
+        let primary = AnalysisWindow(
+            secondary: false,
+            title: metric?.windowTitle(secondary: false) ?? "主要",
+            percent: metric?.usedPercent,
+            reset: metric?.resetDate,
+            durationMins: metric?.resolvedPrimaryWindowDurationMins ?? 0,
+            color: PeluTheme.teal
+        )
+        guard provider.hasSecondaryWindow else { return [primary] }
+        return [primary, AnalysisWindow(
+            secondary: true,
+            title: metric?.windowTitle(secondary: true) ?? "次要",
+            percent: metric?.weeklyPercent,
+            reset: metric?.weeklyResetDate,
+            durationMins: metric?.resolvedSecondaryWindowDurationMins ?? 0,
+            color: PeluTheme.sky
+        )]
+    }
+}
+
+// MARK: - Current window card
+
+private struct WindowCard: View {
+    let window: AnalysisWindow
+    let metric: UsageMetric?
+    let now: Date
+
+    var body: some View {
+        let elapsed = window.elapsed(at: now)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(window.title + "額度").font(.subheadline.weight(.medium))
+                Spacer()
+                if let reset = window.reset, reset > now {
+                    Text((ResetTimeFormatter.remaining(until: reset, now: now) ?? "即將") + "後重置")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text(PercentFormatter.string(from: window.percent))
+                .font(.system(size: 34, weight: .semibold).monospacedDigit())
+                .foregroundStyle(window.percent.map(PeluMacAnalysisView.statusColor) ?? .secondary)
+            UsageBar(percent: window.percent ?? 0, color: window.percent.map(PeluMacAnalysisView.statusColor) ?? .secondary,
+                     marker: elapsed)
+            HStack {
+                Text("已用 \(PercentFormatter.string(from: window.percent))")
+                Spacer()
+                if let elapsed {
+                    Text("時間已過 \(PercentFormatter.string(from: elapsed * 100))")
+                }
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            Label(verdict.text, systemImage: verdict.symbol)
+                .font(.callout)
+                .foregroundStyle(verdict.tint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    /// Straight-line projection from the window start to now.
+    private var verdict: (text: String, symbol: String, tint: Color) {
+        guard let percent = window.percent else {
+            return ("尚無資料", "questionmark.circle", .secondary)
+        }
+        if percent >= 99.5 {
+            let reset = window.reset.flatMap { ResetTimeFormatter.remaining(until: $0, now: now) }.map { "，\($0)後重置" } ?? ""
+            return ("已用完" + reset, "xmark.octagon.fill", PeluTheme.coral)
+        }
+        guard let elapsed = window.elapsed(at: now), let reset = window.reset else {
+            return ("沒有重置時間，無法估算", "minus.circle", .secondary)
+        }
+        if elapsed < 0.08 || percent < 1 {
+            return ("週期剛開始，還看不出速度", "hourglass", .secondary)
+        }
+        let projected = percent / elapsed
+        if projected <= 100 {
+            let text = projected < 60 ? "很充裕，照這速度重置時約用到 \(Int(projected.rounded()))%"
+                                      : "夠用，照這速度重置時約用到 \(Int(projected.rounded()))%"
+            return (text, "checkmark.circle.fill", projected < 85 ? PeluTheme.teal : PeluTheme.amber)
+        }
+        // Time to reach 100% at the current average rate.
+        let windowStart = reset.addingTimeInterval(-Double(window.durationMins) * 60)
+        let perSecond = percent / now.timeIntervalSince(windowStart)
+        let runOut = now.addingTimeInterval((100 - percent) / perSecond)
+        let early = ResetTimeFormatter.remaining(until: reset, now: runOut).map { "，比重置早 \($0)" } ?? ""
+        return ("照這速度會在 \(runOut.formatted(date: .omitted, time: .shortened)) 左右用完\(early)",
+                "exclamationmark.triangle.fill", PeluTheme.coral)
+    }
+}
+
+/// A used-quota bar with an optional tick for elapsed time.
+private struct UsageBar: View {
+    let percent: Double
+    let color: Color
+    let marker: Double?
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Capsule().fill(color)
+                    .frame(width: max(4, width * min(1, max(0, percent / 100))))
+                if let marker {
+                    Rectangle()
+                        .fill(.primary.opacity(0.75))
+                        .frame(width: 2, height: 16)
+                        .offset(x: min(width - 2, max(0, width * marker - 1)))
+                }
+            }
+        }
+        .frame(height: 10)
+    }
+}
+
+// MARK: - Models
+
+struct AnalysisWindow: Identifiable {
+    let secondary: Bool
+    let title: String
+    let percent: Double?
+    let reset: Date?
+    let durationMins: Int
+    let color: Color
+    var id: String { secondary ? "secondary" : "primary" }
+
+    func elapsed(at now: Date) -> Double? {
+        guard let reset, reset > now, durationMins > 0 else { return nil }
+        return min(1, max(0, 1 - reset.timeIntervalSince(now) / (Double(durationMins) * 60)))
+    }
+}
+
+private struct AnalysisSeries: Identifiable {
+    let window: AnalysisWindow
+    let points: [MacUsagePoint]
+    var id: String { window.id }
+
+    /// Readings with no neighbour in their segment; a line can't draw them.
+    var lonePoints: [MacUsagePoint] {
+        let counts = Dictionary(grouping: points, by: \.segment).mapValues(\.count)
+        return points.filter { counts[$0.segment] == 1 }
+    }
+}
+
+struct AnalysisPeak: Identifiable {
+    let date: Date
+    let percent: Double
+    var id: Date { date }
+}
+
+struct AnalysisHour: Identifiable {
+    let hour: Int
+    let increase: Double
+    var id: Int { hour }
+}
+
+/// Summaries of one window's readings over the chosen range.
+struct AnalysisStats {
+    let peaks: [AnalysisPeak]
+    let hourly: [AnalysisHour]
+    let limitHits: Int
+    let averagePeak: Double?
+    let busiestHour: Int?
+
+    init(points: [MacUsagePoint], days: Int, now: Date, calendar: Calendar = .current) {
+        let unit: Calendar.Component = days == 1 ? .hour : .day
+        var peakByBucket: [Date: Double] = [:]
+        for point in points {
+            let bucket = calendar.dateInterval(of: unit, for: point.date)?.start ?? point.date
+            peakByBucket[bucket] = max(peakByBucket[bucket] ?? 0, point.percent)
+        }
+        peaks = peakByBucket.map { AnalysisPeak(date: $0.key, percent: $0.value) }.sorted { $0.date < $1.date }
+        averagePeak = days == 1
+            ? points.map(\.percent).max()
+            : peaks.isEmpty ? nil : peaks.map(\.percent).reduce(0, +) / Double(peaks.count)
+
+        // Within a segment usage only climbs; each rise counts toward the hour it ended in.
+        var increase = Array(repeating: 0.0, count: 24)
+        var hitSegments = Set<Int>()
+        for (previous, point) in zip(points, points.dropFirst()) where previous.segment == point.segment {
+            let delta = point.percent - previous.percent
+            if delta > 0 { increase[calendar.component(.hour, from: point.date)] += delta }
+        }
+        for point in points where point.percent >= 99.5 { hitSegments.insert(point.segment) }
+        hourly = increase.enumerated().map { AnalysisHour(hour: $0.offset, increase: $0.element) }
+        limitHits = hitSegments.count
+        let top = increase.max() ?? 0
+        busiestHour = top > 0 ? increase.firstIndex(of: top) : nil
     }
 }
 
 private struct TokenPart: Identifiable {
     let name: String
     let count: Int
+    let color: Color
     var id: String { name }
 }
 #endif
