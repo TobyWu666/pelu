@@ -330,6 +330,10 @@ private struct MacQuotaCard: View {
                 .frame(maxWidth: .infinity)
             }
 
+            if let credits = metric.resetCredits, credits.availableCount > 0 {
+                MacResetCreditsRow(credits: credits, now: now)
+            }
+
             if visibleNote != nil || staleSince != nil || recoveryAction != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: staleSince != nil ? "clock.badge.exclamationmark" : "info.circle")
@@ -425,6 +429,48 @@ private struct MacQuotaCard: View {
         // Once a reset passes, wait for the next source window before showing a marker.
         guard reset > now else { return nil }
         return min(1, max(0, 1 - reset.timeIntervalSince(now) / (Double(duration) * 60)))
+    }
+}
+
+/// Free limit resets the account holds. Pelu never redeems them.
+private struct MacResetCreditsRow: View {
+    let credits: UsageResetCredits
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "ticket.fill")
+                .foregroundStyle(PeluTheme.teal)
+            Text("\(credits.availableCount) 張重置卷可用")
+                .foregroundStyle(.primary)
+            Spacer(minLength: 6)
+            if let expiry = credits.nextExpiry {
+                Text(expiryText(expiry))
+                    .monospacedDigit()
+                    .foregroundStyle(expiresSoon(expiry) ? PeluTheme.amber : .secondary)
+            }
+        }
+        .font(.system(size: 11, weight: .medium))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(PeluTheme.teal.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .help("帳號送的免費額度重置，可在 Codex 裡使用，一張會把 5 小時與每週額度一起歸零。Pelu 只顯示，不會替你使用。")
+        .accessibilityElement(children: .combine)
+    }
+
+    private func expiresSoon(_ expiry: Date) -> Bool {
+        expiry.timeIntervalSince(now) < 3 * 86400
+    }
+
+    private func expiryText(_ expiry: Date) -> String {
+        let remaining = expiry.timeIntervalSince(now)
+        if remaining < 86400 {
+            return "最快 \(ResetTimeFormatter.remaining(until: expiry, now: now) ?? "不到一小時")後到期"
+        }
+        if remaining < 7 * 86400 {
+            return "最快 \(Int(remaining / 86400)) 天後到期"
+        }
+        return "最快 \(expiry.formatted(.dateTime.month(.defaultDigits).day())) 到期"
     }
 }
 

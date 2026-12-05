@@ -160,7 +160,8 @@ public actor CodexAppServerClient {
         return CodexQuotaSnapshot(
             rateLimits: response.rateLimits,
             fetchedAt: Date(),
-            source: .appServerRead
+            source: .appServerRead,
+            resetCredits: response.rateLimitResetCredits?.summary
         )
     }
 
@@ -360,11 +361,31 @@ public actor CodexAppServerClient {
 
     // MARK: - Codable helpers
 
-    private struct GetAccountRateLimitsResponse: Decodable {
+    struct GetAccountRateLimitsResponse: Decodable {
         let rateLimits: CodexQuotaSnapshot.RateLimit
+        let rateLimitResetCredits: ResetCredits?
+
+        /// `RateLimitResetCreditsSummary`. Only the count and expiry are
+        /// kept; ids, titles and descriptions are dropped.
+        struct ResetCredits: Decodable {
+            let availableCount: Int
+            let credits: [Credit]?
+
+            struct Credit: Decodable {
+                let status: String?
+                let expiresAt: Int64?
+            }
+
+            var summary: UsageResetCredits {
+                let expiries = (credits ?? [])
+                    .filter { $0.status == "available" }
+                    .compactMap { $0.expiresAt.map { Date(timeIntervalSince1970: TimeInterval($0)) } }
+                return UsageResetCredits(availableCount: availableCount, nextExpiry: expiries.min())
+            }
+        }
     }
 
-    private static let decoder = JSONDecoder()
+    static let decoder = JSONDecoder()
     private static let encoder = JSONEncoder()
 }
 

@@ -242,7 +242,10 @@ final class UsageMonitor: @unchecked Sendable {
         // screen's USD estimate; percentages still come from whichever
         // source `codexMetric` was just resolved from.
         let codexTokens = codexLocalSnapshot.tokenUsage
+        // Reset credits belong to the account, so keep showing the last
+        // official count while the JSONL estimate stands in.
         let codexMetricWithTokens = codexMetric.attachingTokenUsage(codexTokens)
+            .withResetCredits(codexMetric.resetCredits ?? self.codexQuotaProvider.latestSnapshot()?.resetCredits)
 
         var metrics = [claudeMetric, codexMetricWithTokens]
         if self.cursorClient.isAvailable {

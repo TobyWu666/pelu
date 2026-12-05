@@ -50,6 +50,9 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
     /// Claude (Claude has `cost.total_cost_usd` in `costTodayUSD`) and
     /// for legacy payloads written before v1.0.7.
     public let tokenUsage: CodexTokenUsage?
+    /// Free quota resets the account can still redeem (Codex only). Optional
+    /// and additive, so older readers ignore it.
+    public let resetCredits: UsageResetCredits?
 
     public var id: ProviderKind { provider }
 
@@ -72,7 +75,8 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
         note: String? = nil,
         dataSource: UsageDataSource? = nil,
         measuredAt: Date? = nil,
-        tokenUsage: CodexTokenUsage? = nil
+        tokenUsage: CodexTokenUsage? = nil,
+        resetCredits: UsageResetCredits? = nil
     ) {
         self.provider = provider
         self.usedPercent = usedPercent
@@ -88,6 +92,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
         self.dataSource = dataSource
         self.measuredAt = measuredAt
         self.tokenUsage = tokenUsage
+        self.resetCredits = resetCredits
     }
 
     /// Values received from CloudKit can legitimately outlive their quota
@@ -118,7 +123,8 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             note: note,
             dataSource: dataSource,
             measuredAt: measuredAt,
-            tokenUsage: tokenUsage
+            tokenUsage: tokenUsage,
+            resetCredits: resetCredits
         )
     }
 
@@ -140,7 +146,28 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             note: note,
             dataSource: dataSource,
             measuredAt: measuredAt,
-            tokenUsage: tokenUsage
+            tokenUsage: tokenUsage,
+            resetCredits: resetCredits
+        )
+    }
+
+    public func withResetCredits(_ resetCredits: UsageResetCredits?) -> UsageMetric {
+        UsageMetric(
+            provider: provider,
+            usedPercent: usedPercent,
+            weeklyPercent: weeklyPercent,
+            primaryWindowDurationMins: primaryWindowDurationMins,
+            secondaryWindowDurationMins: secondaryWindowDurationMins,
+            contextWindowPercent: contextWindowPercent,
+            costTodayUSD: costTodayUSD,
+            resetDate: resetDate,
+            weeklyResetDate: weeklyResetDate,
+            status: status,
+            note: note,
+            dataSource: dataSource,
+            measuredAt: measuredAt,
+            tokenUsage: tokenUsage,
+            resetCredits: resetCredits
         )
     }
 
@@ -159,7 +186,8 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             note: note,
             dataSource: dataSource,
             measuredAt: measuredAt,
-            tokenUsage: tokenUsage
+            tokenUsage: tokenUsage,
+            resetCredits: resetCredits
         )
     }
 
@@ -206,5 +234,20 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             return compact ? "\(hours)h" : "\(hours) 小時"
         }
         return compact ? "\(durationMins)m" : "\(durationMins) 分鐘"
+    }
+}
+
+/// Free resets of a provider's usage limits that the account holds, such as
+/// Codex's "Full reset (Weekly + 5 hr)". Pelu only shows them; redeeming is
+/// left to the provider's own app.
+public struct UsageResetCredits: Codable, Equatable, Sendable {
+    public let availableCount: Int
+    /// When the soonest-expiring available credit runs out; nil when none
+    /// expire or the details weren't returned.
+    public let nextExpiry: Date?
+
+    public init(availableCount: Int, nextExpiry: Date? = nil) {
+        self.availableCount = availableCount
+        self.nextExpiry = nextExpiry
     }
 }

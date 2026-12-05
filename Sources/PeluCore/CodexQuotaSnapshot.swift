@@ -11,6 +11,9 @@ public struct CodexQuotaSnapshot: Codable, Equatable, Sendable {
     public let rateLimits: RateLimit
     public let fetchedAt: Date
     public let source: Source
+    /// `rateLimitResetCredits` from the same read; nil when the server
+    /// didn't send it.
+    public let resetCredits: UsageResetCredits?
 
     public enum Source: String, Codable, Sendable {
         /// Live response from `account/rateLimits/read`.
@@ -87,10 +90,11 @@ public struct CodexQuotaSnapshot: Codable, Equatable, Sendable {
         }
     }
 
-    public init(rateLimits: RateLimit, fetchedAt: Date, source: Source) {
+    public init(rateLimits: RateLimit, fetchedAt: Date, source: Source, resetCredits: UsageResetCredits? = nil) {
         self.rateLimits = rateLimits
         self.fetchedAt = fetchedAt
         self.source = source
+        self.resetCredits = resetCredits
     }
 
     /// Convert to the existing per-provider metric shape so the rest of Pelu
@@ -118,7 +122,8 @@ public struct CodexQuotaSnapshot: Codable, Equatable, Sendable {
             resetDate: primary?.resetDate,
             weeklyResetDate: secondary?.resetDate,
             dataSource: .officialQuota,
-            measuredAt: fetchedAt
+            measuredAt: fetchedAt,
+            resetCredits: resetCredits
         )
     }
 }
