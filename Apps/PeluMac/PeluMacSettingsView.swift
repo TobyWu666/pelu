@@ -13,6 +13,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case accounts
     case sync
     case about
+    case developer
 
     var id: String { rawValue }
 
@@ -25,6 +26,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .accounts: "服務帳號"
         case .sync: "iCloud 同步"
         case .about: "關於"
+        case .developer: "開發者"
         }
     }
 
@@ -37,6 +39,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .accounts: "person.crop.circle"
         case .sync: "icloud"
         case .about: "info.circle"
+        case .developer: "person.crop.square"
         }
     }
 
@@ -49,6 +52,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .accounts: "Pelu 讀取各服務用量的方式。"
         case .sync: "把用量同步到 iPhone。"
         case .about: "版本、說明資源與貢獻者。"
+        case .developer: "做出 Pelu 的人。"
         }
     }
 }
@@ -133,7 +137,9 @@ struct PeluMacSettingsView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if pane == .analysis {
+        if pane == .developer {
+            DeveloperPane()
+        } else if pane == .analysis {
             PeluMacAnalysisView(snapshot: monitor.snapshot, history: monitor.history, historyError: monitor.historyError,
                                 claudeCost: monitor.claudeCost, detectedClaudePlan: ClaudeUsageAPIClient.detectedPlan,
                                 codexCost: monitor.codexCost, codexAccountUsage: monitor.codexAccountUsage,
@@ -149,7 +155,7 @@ struct PeluMacSettingsView: View {
                 paneHeader
             }
             switch pane {
-            case .analysis:
+            case .analysis, .developer:
                 EmptyView()
             case .general:
                 launchSection
@@ -489,6 +495,20 @@ struct PeluMacSettingsView: View {
 
     private var contributorsSection: some View {
         Section("貢獻者") {
+            Button {
+                paneRaw = SettingsPane.developer.rawValue
+            } label: {
+                HStack {
+                    Label("開發者 TobyWu", systemImage: "person.crop.square")
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote)
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             linkRow(
                 label: "@Danielweng0902",
                 systemImage: "person.crop.circle",
