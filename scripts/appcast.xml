@@ -14,6 +14,27 @@
     -->
 
     <item>
+      <title>Pelu 1.1.0</title>
+      <pubDate>Sat, 05 Dec 2026 04:52:05 +0000</pubDate>
+      <sparkle:version>16</sparkle:version>
+      <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+        <h3>新功能</h3>
+        <ul>
+          <li>全新設定視窗：改成側邊欄分頁、視窗更大，選單列與面板樣式可以直接點預覽選擇，顏色跟隨系統重點色</li>
+          <li>可以在 Pelu 裡登入 Cursor：新版 Cursor 會加密登入資訊，在「設定 → 服務帳號」登入一次，就能繼續讀取 Cursor 與 Grok Bot 用量</li>
+          <li>Claude Code 自動恢復（預設關閉）：登入過期且用量資料過期時，自動開啟終端機執行 Claude Code 更新登入，每小時最多一次</li>
+          <li>設定的「關於」加入貢獻者名單</li>
+        </ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/TobyWu666/pelu-releases/releases/download/v1.1.0/PeluMac.dmg"
+        type="application/octet-stream"
+        sparkle:edSignature="TRyCXWp6UsqWK6B8sQwNZV4Eu6CG0zbVht7258S3JbEctMT5pt7gY57j5IvvCj79OmD59OxgCBjyrJ3dz6PJCw==" length="3199044" />
+    </item>
+
+    <item>
       <title>Pelu 1.0.14</title>
       <pubDate>Wed, 14 Oct 2026 05:44:02 +0000</pubDate>
       <sparkle:version>15</sparkle:version>
