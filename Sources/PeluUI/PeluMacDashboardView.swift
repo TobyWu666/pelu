@@ -67,7 +67,7 @@ public struct PeluMacDashboardView: View {
         TimelineView(.periodic(from: Date(), by: 60)) { context in
             let metrics = visibleMetrics.map { $0.effective(at: context.date) }
             let selected = metrics.first { $0.provider == selectedProvider } ?? metrics[0]
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 header
                 if metrics.count > 1 {
                     HStack(spacing: metrics.count > 3 ? 6 : 8) {
@@ -80,30 +80,11 @@ public struct PeluMacDashboardView: View {
                 }
                 MacQuotaCard(metric: selected, now: context.date)
                     .id(selected.provider)
-                if let analysisAction {
-                    Button(action: analysisAction) {
-                        HStack {
-                            Label("用量分析", systemImage: "chart.xyaxis.line")
-                            Spacer()
-                            Image(systemName: "arrow.up.right")
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(PeluTheme.brandTeal(for: colorScheme))
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "clock")
-                    Text("最後更新 \(UpdatedAtFormatter.string(from: snapshot.generatedAt))")
-                    Spacer(minLength: 28)
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
+                footer
             }
-            .padding(20)
+            .padding([.horizontal, .top], 16)
+            // Centres the footer on the settings button the app overlays 10pt from the corner.
+            .padding(.bottom, 10)
         }
         .background {
             if reduceTransparency {
@@ -133,6 +114,31 @@ public struct PeluMacDashboardView: View {
         return metrics.isEmpty
             ? [snapshot.metrics.first ?? UsageMetric(provider: .claudeCode, usedPercent: nil, note: "尚無使用資料")]
             : metrics
+    }
+
+    /// Last update on the left, the analysis link on the right; the trailing
+    /// room is for the settings button the app overlays on this corner.
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Label("最後更新 \(UpdatedAtFormatter.string(from: snapshot.generatedAt))", systemImage: "clock")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            if let analysisAction {
+                Button(action: analysisAction) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chart.xyaxis.line")
+                        Text("用量分析")
+                        Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(PeluTheme.brandTeal(for: colorScheme))
+            }
+        }
+        .font(.system(size: 11, weight: .medium))
+        .padding(.trailing, 28)
+        .frame(height: 24)
     }
 
     private var header: some View {
@@ -254,15 +260,23 @@ private struct MacQuotaCard: View {
     let now: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 7) {
                 Image(metric.provider.assetName)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 23, height: 23)
+                    .frame(width: 18, height: 18)
                 Text(metric.provider.displayName)
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
+                if metric.dataSource == .localEstimate {
+                    Text("本機估算")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(.primary.opacity(0.07), in: Capsule())
+                }
                 HStack(spacing: 4) {
                     Circle().fill(metric.status.tintColor).frame(width: 5, height: 5)
                     Text(metric.status.label)
@@ -272,29 +286,29 @@ private struct MacQuotaCard: View {
             }
 
             if displayStyle == "bars" {
-                quotaRow(
-                    title: metric.windowTitle(secondary: false),
-                    percent: metric.usedPercent,
-                    duration: metric.resolvedPrimaryWindowDurationMins,
-                    reset: metric.resetDate,
-                    prominent: true
-                )
-
-                if metric.weeklyPercent != nil {
-                    Divider().opacity(0.5)
+                VStack(spacing: 12) {
                     quotaRow(
-                        title: metric.windowTitle(secondary: true),
-                        percent: metric.weeklyPercent,
-                        duration: metric.resolvedSecondaryWindowDurationMins,
-                        reset: metric.weeklyResetDate,
-                        prominent: false,
-                        showsReset: !metric.sharesResetDate
+                        title: metric.windowTitle(secondary: false),
+                        percent: metric.usedPercent,
+                        duration: metric.resolvedPrimaryWindowDurationMins,
+                        reset: metric.resetDate,
+                        prominent: true
                     )
+                    if metric.weeklyPercent != nil {
+                        quotaRow(
+                            title: metric.windowTitle(secondary: true),
+                            percent: metric.weeklyPercent,
+                            duration: metric.resolvedSecondaryWindowDurationMins,
+                            reset: metric.weeklyResetDate,
+                            prominent: false,
+                            showsReset: !metric.sharesResetDate
+                        )
+                    }
                 }
             } else {
                 let sharedReset = metric.sharesResetDate && metric.weeklyPercent != nil
-                VStack(spacing: 10) {
-                    HStack(alignment: .top, spacing: 16) {
+                VStack(spacing: 8) {
+                    HStack(alignment: .top, spacing: 12) {
                         ringColumn(title: metric.windowTitle(secondary: false), percent: metric.usedPercent, duration: metric.resolvedPrimaryWindowDurationMins, reset: metric.resetDate, showsReset: !sharedReset)
                         if metric.weeklyPercent != nil {
                             ringColumn(title: metric.windowTitle(secondary: true), percent: metric.weeklyPercent, duration: metric.resolvedSecondaryWindowDurationMins, reset: metric.weeklyResetDate, showsReset: !sharedReset)
@@ -309,36 +323,28 @@ private struct MacQuotaCard: View {
                 .frame(maxWidth: .infinity)
             }
 
-            if let note = metric.note,
-               metric.usedPercent == nil || metric.measuredAt.map({ now.timeIntervalSince($0) >= UsageMetric.staleAfter }) == true {
-                Text(note)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if displayStyle == "bars" || metric.dataSource == .localEstimate {
-                HStack(spacing: 5) {
-                    if displayStyle == "bars", metric.resetDate != nil || metric.weeklyResetDate != nil {
-                        Image(systemName: "line.diagonal")
-                        Text("刻度表示週期已過時間")
-                    }
-                    Spacer(minLength: 4)
-                    if metric.dataSource == .localEstimate {
-                        Text("本機估算")
+            if visibleNote != nil || staleSince != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: staleSince != nil ? "clock.badge.exclamationmark" : "info.circle")
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let visibleNote {
+                            Text(visibleNote).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let staleSince {
+                            Text("資料更新於 \(UpdatedAtFormatter.string(from: staleSince))")
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 }
-                .font(.system(size: 10))
+                .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
-            }
-
-            if let measuredAt = metric.measuredAt, now.timeIntervalSince(measuredAt) >= UsageMetric.staleAfter {
-                Label("資料更新於 \(UpdatedAtFormatter.string(from: measuredAt))", systemImage: "clock.badge.exclamationmark")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
         }
-        .padding(16)
+        .padding(14)
         .background {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(reduceTransparency
@@ -351,15 +357,26 @@ private struct MacQuotaCard: View {
         }
     }
 
+    private var visibleNote: String? {
+        guard let note = metric.note,
+              metric.usedPercent == nil || staleSince != nil
+        else { return nil }
+        return note
+    }
+
+    private var staleSince: Date? {
+        guard let measuredAt = metric.measuredAt, now.timeIntervalSince(measuredAt) >= UsageMetric.staleAfter else { return nil }
+        return measuredAt
+    }
+
     private func ringColumn(title: String, percent: Double?, duration: Int, reset: Date?, showsReset: Bool) -> some View {
         let progress = elapsed(reset: reset, duration: duration)
-        return VStack(spacing: 9) {
+        return VStack(spacing: 6) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
             MacQuotaRings(percent: percent, elapsed: progress)
-                .frame(width: 114, height: 114)
-                .padding(.vertical, 3)
+                .frame(width: 92, height: 92)
             if showsReset {
                 Text(reset.map { ResetTimeFormatter.string(from: $0, now: now) } ?? "重置時間未定")
                     .font(.system(size: 10).monospacedDigit())
@@ -369,31 +386,24 @@ private struct MacQuotaCard: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// Two lines per window: name, reset and the number, then the gauge.
     private func quotaRow(title: String, percent: Double?, duration: Int, reset: Date?, prominent: Bool, showsReset: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("已用")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12, weight: .medium))
+                if showsReset {
+                    Text(percent == nil ? "尚無資料" : (reset.map { ResetTimeFormatter.string(from: $0, now: now) } ?? "重置時間未定"))
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
                 Text(PercentFormatter.string(from: percent))
-                    .font(.system(size: prominent ? 29 : 20, weight: .semibold))
+                    .font(.system(size: prominent ? 22 : 17, weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
-            MacQuotaGauge(percent: percent, elapsed: elapsed(reset: reset, duration: duration))
-            HStack {
-                Text(percent.map { "剩餘 \(PercentFormatter.string(from: max(0, 100 - $0)))" } ?? "尚無資料")
-                Spacer()
-                if showsReset {
-                    Text(reset.map { ResetTimeFormatter.string(from: $0, now: now) } ?? "重置時間未定")
-                }
-            }
-            .font(.system(size: 10).monospacedDigit())
-            .foregroundStyle(.secondary)
+            MacQuotaGauge(percent: percent, elapsed: elapsed(reset: reset, duration: duration), height: prominent ? 6 : 5)
         }
     }
 
@@ -412,26 +422,26 @@ private struct MacQuotaRings: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(.primary.opacity(0.08), lineWidth: 8)
+            Circle().stroke(.primary.opacity(0.08), lineWidth: 7)
             if let percent, percent.isFinite {
                 Circle()
                     .trim(from: 0, to: min(1, max(0, percent / 100)))
-                    .stroke(UsageStatus.from(percent: percent).tintColor, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                    .stroke(UsageStatus.from(percent: percent).tintColor, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             Circle()
                 .stroke(.primary.opacity(0.06), style: StrokeStyle(lineWidth: 4, dash: elapsed == nil ? [2, 4] : []))
-                .padding(13)
+                .padding(11)
             if let elapsed {
                 Circle()
                     .trim(from: 0, to: min(1, max(0, elapsed)))
                     .stroke(PeluTheme.sky, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .padding(13)
+                    .padding(11)
             }
             VStack(spacing: 2) {
                 Text(PercentFormatter.string(from: percent))
-                    .font(.system(size: 23, weight: .semibold)).monospacedDigit()
+                    .font(.system(size: 19, weight: .semibold)).monospacedDigit()
                 Text("已用").font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
