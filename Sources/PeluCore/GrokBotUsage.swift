@@ -242,7 +242,7 @@ public final class GrokBotUsageClient: @unchecked Sendable {
             token = found
             return found
         case .encryptedInCursorApp, .missing:
-            setProblem("Grok Bot 用量透過 Cursor 帳號讀取，請在 Pelu 設定的「服務與同步」登入 Cursor")
+            setProblem("Grok Bot 用量透過 Cursor 帳號讀取，請在 Pelu 設定的「服務帳號」登入 Cursor")
             return nil
         }
     }

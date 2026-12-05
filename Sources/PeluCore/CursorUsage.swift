@@ -286,10 +286,10 @@ public final class CursorUsageClient: @unchecked Sendable {
             token = found
             return found
         case .encryptedInCursorApp:
-            setProblem("新版 Cursor 會加密登入資訊，請在 Pelu 設定的「服務與同步」登入 Cursor")
+            setProblem("新版 Cursor 會加密登入資訊，請在 Pelu 設定的「服務帳號」登入 Cursor")
             return nil
         case .missing:
-            setProblem("請在 Pelu 設定的「服務與同步」登入 Cursor")
+            setProblem("請在 Pelu 設定的「服務帳號」登入 Cursor")
             return nil
         }
     }

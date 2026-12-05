@@ -3,6 +3,52 @@ import PeluUI
 import ServiceManagement
 import SwiftUI
 
+/// Settings panes, System Settings style: a sidebar on the left and one
+/// grouped form per pane on the right.
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general
+    case menuBar
+    case panel
+    case accounts
+    case sync
+    case about
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: "一般"
+        case .menuBar: "選單列"
+        case .panel: "用量面板"
+        case .accounts: "服務帳號"
+        case .sync: "iCloud 同步"
+        case .about: "關於"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .menuBar: "menubar.rectangle"
+        case .panel: "rectangle.grid.2x2"
+        case .accounts: "person.crop.circle"
+        case .sync: "icloud"
+        case .about: "info.circle"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: "啟動與更新。"
+        case .menuBar: "在選單列上一眼看到用量。"
+        case .panel: "點選單列圖示後看到的面板。"
+        case .accounts: "Pelu 讀取各服務用量的方式。"
+        case .sync: "把用量同步到 iPhone。"
+        case .about: "版本、說明資源與貢獻者。"
+        }
+    }
+}
+
 /// Standalone Settings window for the macOS app. Holds *all* user-facing
 /// preferences so the menu bar popover stays a clean glance surface.
 struct PeluMacSettingsView: View {
@@ -11,13 +57,13 @@ struct PeluMacSettingsView: View {
     @ObservedObject var updater: PeluUpdater
 
     @AppStorage("pelu.onboardingCompleted") private var onboardingCompleted = true
+    @AppStorage("pelu.mac.settingsPane") private var paneRaw = SettingsPane.general.rawValue
+    @AppStorage("pelu.mac.quotaDisplayStyle") private var quotaDisplayStyle = "rings"
+    @AppStorage("pelu.mac.panelProviders") private var panelProviders = MacPanelProviders.all
     @State private var iCloudInfo: CloudKitAccountChecker.AccountInfo = .init(
         status: .unknown(underlying: "checking"),
         userRecordName: nil
     )
-    @AppStorage("pelu.mac.quotaDisplayStyle") private var quotaDisplayStyle = "rings"
-    @AppStorage("pelu.mac.panelProviders") private var panelProviders = MacPanelProviders.all
-    @State private var settingsTab = 0
     @State private var hookInstallToast: String?
     @State private var pendingLinkAlert = false
     @State private var launchAtLogin: Bool = LaunchAtLogin.isEnabled
@@ -28,40 +74,20 @@ struct PeluMacSettingsView: View {
     private static let tutorialCenterURL: URL? = URL(string: "https://pelu.wutoby.com/tutorial.html")
     private static let phonePromoURL: URL? = URL(string: "https://pelu.wutoby.com/index.html#top")
 
+    private var pane: SettingsPane { SettingsPane(rawValue: paneRaw) ?? .general }
+    private var teal: Color { PeluTheme.brandTeal(for: colorScheme) }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("設定分類", selection: $settingsTab) {
-                Text("一般").tag(0)
-                Text("服務與同步").tag(1)
-                Text("更新與關於").tag(2)
-            }
-            .pickerStyle(.segmented)
-            .padding(20)
-            Form {
-                switch settingsTab {
-                case 0:
-                    menuBarSection
-                    panelProvidersSection
-                    quotaAppearanceSection
-                    launchSection
-                case 1:
-                    CursorAccountSection()
-                    iCloudSection
-                    phonePromoSection
-                    advancedSection
-                default:
-                    brandSection
-                    updatesSection
-                    resourcesSection
-                    aboutSection
-                    contributorsSection
-                }
-            }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            detail
         }
-        .background(PeluTheme.background(for: colorScheme))
-        .frame(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        .navigationTitle("Pelu 設定")
+        .tint(teal)
+        .frame(minWidth: 780, minHeight: 560)
         .task {
             iCloudInfo = await CloudKitAccountChecker().info()
         }
@@ -70,134 +96,98 @@ struct PeluMacSettingsView: View {
         } message: {
             Text("這個頁面還沒上線，敬請期待。")
         }
-        .navigationTitle("Pelu 設定")
     }
 
-    private var panelProvidersSection: some View {
-        Section {
-            panelProviderToggle("Claude Code", provider: .claudeCode)
-            panelProviderToggle("Codex", provider: .codex)
-            panelProviderToggle("Cursor", provider: .cursor)
-            panelProviderToggle("Grok Bot", provider: .grokBot)
-        } header: {
-            Text("面板顯示服務")
-        } footer: {
-            Text("至少保留一個服務。")
-                .font(.caption)
-        }
-    }
+    // MARK: - Sidebar
 
-    private func panelProviderToggle(_ title: String, provider: ProviderKind) -> some View {
-        let isLastVisible = panelProviders.isLastVisible(provider)
-        return Toggle(title, isOn: Binding(
-            get: { panelProviders.includes(provider) },
-            set: { panelProviders = panelProviders.setting(provider, visible: $0) }
-        ))
-        .disabled(isLastVisible)
-        .help(isLastVisible ? "至少保留一個服務；先開啟另一個服務即可關閉此項。" : "在用量面板顯示或隱藏此服務")
-    }
-
-    private var quotaAppearanceSection: some View {
-        Section {
-            Picker("用量呈現", selection: $quotaDisplayStyle) {
-                Text("雙環").tag("rings")
-                Text("橫條").tag("bars")
+    private var sidebar: some View {
+        List(selection: Binding<SettingsPane?>(
+            get: { pane },
+            set: { if let new = $0 { paneRaw = new.rawValue } }
+        )) {
+            ForEach(SettingsPane.allCases) { item in
+                Label(item.title, systemImage: item.symbol)
+                    .tag(item)
             }
-            .pickerStyle(.segmented)
-        } header: {
-            Text("面板外觀")
-        } footer: {
-            Text("外環是已用額度，內環是週期已過時間。")
-                .font(.caption)
         }
-    }
-
-    // MARK: - Phone promo
-
-    private var phonePromoSection: some View {
-        Section {
-            Button {
-                if let url = Self.phonePromoURL {
-                    NSWorkspace.shared.open(url)
-                }
-            } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: "iphone.gen3")
-                        .font(.system(size: 26, weight: .regular))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(PeluTheme.brandTeal(for: colorScheme))
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("連動你的手機")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        Text("下載 iPhone 版 Pelu，把配額帶在身上")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "arrow.up.right.square")
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: - Brand
-
-    private var brandSection: some View {
-        Section {
-            HStack(spacing: 12) {
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 10) {
                 Image("PeluLogo")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 44, height: 44)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Pelu")
-                        .font(.headline)
-                    Text("Usage signal for Claude Code, Codex and Cursor")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Pelu").font(.callout.weight(.semibold))
+                    Text(Self.appVersion).font(.caption2).foregroundStyle(.secondary)
                 }
+                Spacer()
             }
-            .padding(.vertical, 4)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
     }
 
-    // MARK: - Menu bar display
+    // MARK: - Detail
 
-    private var menuBarSection: some View {
-        Section {
-            Picker("顯示方式", selection: $monitor.menuBarStyle) {
-                Text("文字").tag("text")
-                Text("圓圈").tag("rings")
+    private var detail: some View {
+        Form {
+            Section {
+                paneHeader
             }
-            .pickerStyle(.segmented)
-            Toggle("Claude（C）", isOn: $monitor.showClaude)
-            Toggle("Codex（X）", isOn: $monitor.showCodex)
-            Toggle("Cursor（U）", isOn: $monitor.showCursor)
-            Toggle("Grok Bot（G）", isOn: $monitor.showGrokBot)
-        } header: {
-            Text("選單列顯示")
-        } footer: {
-            Text(monitor.menuBarStyle == "rings"
-                 ? "每個勾選的服務一個圓圈：外圈是主要額度已用，藍色內圈是週期已過時間，中間字母代表服務。"
-                 : "勾選的項目會以百分比顯示在選單列上；全部不勾時只顯示 Pelu logo。")
-                .font(.caption2)
+            switch pane {
+            case .general:
+                launchSection
+                updatesSection
+            case .menuBar:
+                menuBarStyleSection
+                menuBarProvidersSection
+            case .panel:
+                panelStyleSection
+                panelProvidersSection
+            case .accounts:
+                Section("Claude Code") {
+                    ClaudeRecoverySettingsView(onChange: { monitor.refresh() })
+                    hookRow
+                }
+                CursorAccountSection()
+            case .sync:
+                iCloudSection
+                phonePromoSection
+            case .about:
+                aboutSection
+                resourcesSection
+                contributorsSection
+                resetSection
+            }
         }
+        .formStyle(.grouped)
+        .id(pane)
     }
 
-    // MARK: - Launch at login
+    private var paneHeader: some View {
+        HStack(spacing: 14) {
+            Image(systemName: pane.symbol)
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(teal, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pane.title)
+                    .font(.title2.weight(.semibold))
+                Text(pane.subtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 6)
+    }
+
+    // MARK: - General
 
     private var launchSection: some View {
-        Section {
+        Section("啟動") {
             Toggle("登入時自動啟動 Pelu", isOn: Binding(
                 get: { launchAtLogin },
                 set: { newValue in
@@ -220,11 +210,168 @@ struct PeluMacSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
+        }
+    }
+
+    private var updatesSection: some View {
+        Section {
+            Toggle("自動檢查更新", isOn: Binding(
+                get: { updater.automaticallyChecksForUpdates },
+                set: { updater.automaticallyChecksForUpdates = $0 }
+            ))
+            LabeledContent("目前版本") {
+                HStack(spacing: 12) {
+                    Text(Self.appVersion).foregroundStyle(.secondary)
+                    Button("立即檢查更新…") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheckForUpdates)
+                }
+            }
         } header: {
-            Text("啟動")
+            Text("更新")
         } footer: {
-            Text("登入 macOS 時自動啟動 Pelu。")
-                .font(.caption2)
+            Text("從 \(Self.appcastDisplayHost) 取得新版本，驗證簽章後安裝。")
+                .font(.caption)
+        }
+    }
+
+    private static let appcastDisplayHost = "pelu.wutoby.com"
+
+    // MARK: - Menu bar
+
+    private var menuBarStyleSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                StyleChoiceCard(title: "文字", isSelected: monitor.menuBarStyle == "text") {
+                    monitor.menuBarStyle = "text"
+                } preview: {
+                    MenuBarPreview {
+                        Text(menuBarPreviewText)
+                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                }
+                StyleChoiceCard(title: "圓圈", isSelected: monitor.menuBarStyle == "rings") {
+                    monitor.menuBarStyle = "rings"
+                } preview: {
+                    MenuBarPreview { Image(nsImage: MenuBarRings.image(items: menuBarPreviewRings)) }
+                }
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("顯示方式")
+        } footer: {
+            Text(monitor.menuBarStyle == "rings" ? "外圈是已用額度，內圈是週期已過時間。" : "顯示各服務的主要額度百分比。")
+                .font(.caption)
+        }
+    }
+
+    private var menuBarProvidersSection: some View {
+        Section {
+            ProviderToggleRow(provider: .claudeCode, detail: "C", isOn: $monitor.showClaude)
+            ProviderToggleRow(provider: .codex, detail: "X", isOn: $monitor.showCodex)
+            ProviderToggleRow(provider: .cursor, detail: "U", isOn: $monitor.showCursor)
+            ProviderToggleRow(provider: .grokBot, detail: "G", isOn: $monitor.showGrokBot)
+        } header: {
+            Text("顯示的服務")
+        } footer: {
+            Text("全部關閉時只顯示 Pelu 圖示。")
+                .font(.caption)
+        }
+    }
+
+    private var menuBarPreviewProviders: [ProviderKind] {
+        let enabled = [(ProviderKind.claudeCode, monitor.showClaude), (.codex, monitor.showCodex), (.cursor, monitor.showCursor), (.grokBot, monitor.showGrokBot)]
+            .filter(\.1).map(\.0)
+        return enabled.isEmpty ? [.claudeCode] : enabled
+    }
+
+    /// Live numbers when there are any, otherwise a plausible sample.
+    private func previewMetric(for provider: ProviderKind, index: Int) -> UsageMetric {
+        if let live = monitor.snapshot.metric(for: provider), live.usedPercent != nil {
+            return live
+        }
+        let samples: [Double] = [37, 12, 64, 8]
+        return UsageMetric(
+            provider: provider,
+            usedPercent: samples[index % samples.count],
+            primaryWindowDurationMins: 300,
+            resetDate: Date().addingTimeInterval(Double(60 + index * 50) * 60)
+        )
+    }
+
+    private var menuBarPreviewText: String {
+        menuBarPreviewProviders.enumerated().compactMap { index, provider in
+            previewMetric(for: provider, index: index).usedPercent.map { "\(provider.menuBarLetter) \(Int($0.rounded()))%" }
+        }
+        .joined(separator: " · ")
+    }
+
+    private var menuBarPreviewRings: [MenuBarRings.Item] {
+        menuBarPreviewProviders.enumerated().map { index, provider in
+            MenuBarRings.Item(metric: previewMetric(for: provider, index: index))
+        }
+    }
+
+    // MARK: - Panel
+
+    private var panelStyleSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                StyleChoiceCard(title: "雙環", isSelected: quotaDisplayStyle == "rings") {
+                    quotaDisplayStyle = "rings"
+                } preview: {
+                    RingsStylePreview()
+                }
+                StyleChoiceCard(title: "橫條", isSelected: quotaDisplayStyle == "bars") {
+                    quotaDisplayStyle = "bars"
+                } preview: {
+                    BarsStylePreview()
+                }
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("用量呈現")
+        } footer: {
+            Text("外環或上方橫條是已用額度，內環或下方橫條是週期已過時間。")
+                .font(.caption)
+        }
+    }
+
+    private var panelProvidersSection: some View {
+        Section {
+            ForEach(ProviderKind.allCases) { provider in
+                let isLastVisible = panelProviders.isLastVisible(provider)
+                ProviderToggleRow(provider: provider, isOn: Binding(
+                    get: { panelProviders.includes(provider) },
+                    set: { panelProviders = panelProviders.setting(provider, visible: $0) }
+                ))
+                .disabled(isLastVisible)
+                .help(isLastVisible ? "至少保留一個服務" : "在用量面板顯示或隱藏此服務")
+            }
+        } header: {
+            Text("顯示的服務")
+        } footer: {
+            Text("至少保留一個服務。")
+                .font(.caption)
+        }
+    }
+
+    // MARK: - Accounts
+
+    private var hookRow: some View {
+        LabeledContent {
+            Button("重新安裝") {
+                ClaudeHookInstaller.installIfNeeded()
+                hookInstallToast = "已重新安裝"
+            }
+        } label: {
+            Text("statusLine hook")
+            if let hookInstallToast {
+                Text(hookInstallToast).foregroundStyle(.green)
+            } else {
+                Text("終端機 session 的備援用量來源")
+            }
         }
     }
 
@@ -232,28 +379,34 @@ struct PeluMacSettingsView: View {
 
     private var iCloudSection: some View {
         Section {
-            HStack(spacing: 10) {
-                Image(systemName: iCloudIconName).foregroundStyle(iCloudColor)
+            LabeledContent {
                 Text(CloudKitAccountChecker.displayMessage(for: iCloudInfo.status))
+                    .foregroundStyle(.secondary)
+            } label: {
+                Label("狀態", systemImage: iCloudIconName)
+                    .foregroundStyle(iCloudColor)
             }
             if let fingerprint = CloudKitAccountChecker.displayFingerprint(iCloudInfo.userRecordName) {
                 LabeledContent("帳號 ID") {
-                    Text(fingerprint).font(.callout.monospaced()).foregroundStyle(.secondary)
+                    Text(fingerprint)
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
             }
         } header: {
-            Text("iCloud 同步")
+            Text("iCloud")
         } footer: {
             if iCloudInfo.userRecordName != nil {
-                Text("Mac 與 iPhone 看到一樣的 ID 才代表連到同一個 iCloud。")
-                    .font(.caption2)
+                Text("Mac 與 iPhone 顯示相同 ID，才是同一個 iCloud。")
+                    .font(.caption)
             }
         }
     }
 
     private var iCloudIconName: String {
         switch iCloudInfo.status {
-        case .available: return "icloud.fill"
+        case .available: return "checkmark.icloud"
         case .noAccount, .restricted: return "icloud.slash"
         case .unknown, .unexpected: return "icloud"
         }
@@ -267,35 +420,69 @@ struct PeluMacSettingsView: View {
         }
     }
 
-    // MARK: - Updates
-
-    private var updatesSection: some View {
+    private var phonePromoSection: some View {
         Section {
-            Toggle("自動檢查更新", isOn: Binding(
-                get: { updater.automaticallyChecksForUpdates },
-                set: { updater.automaticallyChecksForUpdates = $0 }
-            ))
-            Button("立即檢查更新…") {
-                updater.checkForUpdates()
+            Button {
+                if let url = Self.phonePromoURL {
+                    NSWorkspace.shared.open(url)
+                }
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "iphone.gen3")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(teal)
+                        .frame(width: 36, height: 36)
+                        .background(teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("iPhone 版 Pelu").foregroundStyle(.primary)
+                        Text("把配額帶在身上，還有 Widget 與即時動態")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.up.right")
+                        .font(.footnote)
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
             }
-            .disabled(!updater.canCheckForUpdates)
-        } header: {
-            Text("更新")
-        } footer: {
-            Text("Pelu 會從 \(Self.appcastDisplayHost) 取得新版本，下載後驗證簽章再安裝。")
-                .font(.caption2)
+            .buttonStyle(.plain)
         }
     }
 
-    private static let appcastDisplayHost = "pelu.wutoby.com"
+    // MARK: - About
 
-    // MARK: - Resource links
+    private var aboutSection: some View {
+        Section {
+            LabeledContent("版本", value: Self.appVersion)
+            LabeledContent("最新用量", value: "存在你的 iCloud")
+            LabeledContent("Mac 歷史紀錄", value: "本機保留 30 天")
+        }
+    }
 
     private var resourcesSection: some View {
         Section("資源") {
             linkRow(label: "教學中心", systemImage: "book", url: Self.tutorialCenterURL)
             linkRow(label: "支援中心", systemImage: "lifepreserver", url: Self.supportCenterURL)
             linkRow(label: "隱私權政策", systemImage: "hand.raised", url: Self.privacyPolicyURL)
+        }
+    }
+
+    private var contributorsSection: some View {
+        Section("貢獻者") {
+            linkRow(
+                label: "@Danielweng0902",
+                systemImage: "person.crop.circle",
+                url: URL(string: "https://github.com/Danielweng0902")
+            )
+        }
+    }
+
+    private var resetSection: some View {
+        Section {
+            LabeledContent("首次啟動引導") {
+                Button("重新顯示") { onboardingCompleted = false }
+            }
         }
     }
 
@@ -312,7 +499,7 @@ struct PeluMacSettingsView: View {
                 Label(label, systemImage: systemImage)
                     .foregroundStyle(.primary)
                 Spacer()
-                Image(systemName: "arrow.up.right.square")
+                Image(systemName: "arrow.up.right")
                     .font(.footnote)
                     .foregroundStyle(.tertiary)
             }
@@ -321,53 +508,142 @@ struct PeluMacSettingsView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Advanced
-
-    private var advancedSection: some View {
-        Section("進階") {
-            Button("重新安裝 Claude Code hook") {
-                ClaudeHookInstaller.installIfNeeded()
-                hookInstallToast = "已重新安裝 statusLine hook"
-            }
-
-            if let toast = hookInstallToast {
-                Text(toast).font(.caption).foregroundStyle(.green)
-            }
-
-            Button("重設首次啟動引導") {
-                onboardingCompleted = false
-            }
-        }
-    }
-
-    // MARK: - About
-
-    private var aboutSection: some View {
-        Section("關於") {
-            LabeledContent("版本", value: Self.appVersion)
-            LabeledContent("最新用量", value: "你的 iCloud")
-            LabeledContent("Mac 歷史紀錄", value: "本機保留 30 天")
-        }
-    }
-
-    private var contributorsSection: some View {
-        Section {
-            linkRow(
-                label: "@Danielweng0902",
-                systemImage: "person.crop.circle",
-                url: URL(string: "https://github.com/Danielweng0902")
-            )
-        } header: {
-            Text("貢獻者名單")
-        } footer: {
-            Text("感謝協助改善 Pelu 的貢獻者。")
-                .font(.caption)
-        }
-    }
-
     private static var appVersion: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
         return build.isEmpty ? short : "\(short) (\(build))"
+    }
+}
+
+// MARK: - Building blocks
+
+/// Provider icon, name and a switch.
+private struct ProviderToggleRow: View {
+    let provider: ProviderKind
+    var detail: String?
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(spacing: 10) {
+                Image(provider.assetName)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                Text(provider.displayName)
+                if let detail {
+                    Text(detail)
+                        .font(.caption.monospaced().weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+            }
+        }
+    }
+}
+
+/// A selectable card with a preview of the style above its name.
+private struct StyleChoiceCard<Preview: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+    @ViewBuilder let preview: Preview
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                preview
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 76)
+                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(isSelected ? PeluTheme.brandTeal(for: colorScheme) : Color.secondary.opacity(0.25),
+                                          lineWidth: isSelected ? 2 : 1)
+                    }
+                HStack(spacing: 5) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(isSelected ? PeluTheme.brandTeal(for: colorScheme) : .secondary)
+                    Text(title)
+                        .foregroundStyle(.primary)
+                }
+                .font(.callout)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// A slice of menu bar to show the label on.
+private struct MenuBarPreview<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Spacer(minLength: 0)
+            content
+            Image(systemName: "wifi").font(.system(size: 12)).fixedSize()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 24)
+        .background(.bar, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .padding(.horizontal, 14)
+    }
+}
+
+private struct RingsStylePreview: View {
+    var body: some View {
+        HStack(spacing: 18) {
+            ring(used: 0.37, elapsed: 0.55)
+            ring(used: 0.64, elapsed: 0.2)
+        }
+    }
+
+    private func ring(used: Double, elapsed: Double) -> some View {
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: 5)
+            Circle().trim(from: 0, to: used)
+                .stroke(PeluTheme.lime, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Circle().trim(from: 0, to: elapsed)
+                .stroke(PeluTheme.sky, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(8)
+        }
+        .frame(width: 46, height: 46)
+    }
+}
+
+private struct BarsStylePreview: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            bar(used: 0.37, elapsed: 0.55)
+            bar(used: 0.64, elapsed: 0.2)
+        }
+        .padding(.horizontal, 26)
+    }
+
+    private func bar(used: Double, elapsed: Double) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary)
+                    Capsule().fill(PeluTheme.lime).frame(width: proxy.size.width * used)
+                }
+            }
+            .frame(height: 7)
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary)
+                    Capsule().fill(PeluTheme.sky).frame(width: proxy.size.width * elapsed)
+                }
+            }
+            .frame(height: 3)
+        }
     }
 }
