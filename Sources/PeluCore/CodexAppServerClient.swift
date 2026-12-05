@@ -164,6 +164,14 @@ public actor CodexAppServerClient {
         )
     }
 
+    /// Send `account/usage/read` without a thread id: the account's daily
+    /// token totals across every device and Codex surface (the same numbers
+    /// Codex shows in its usage page). No input / cached / output split.
+    public func readAccountTokenUsage() async throws -> CodexAccountTokenUsage {
+        let data = try await sendRequest(method: "account/usage/read", params: [:] as [String: String])
+        return try CodexAccountTokenUsage(responseData: data, fetchedAt: Date())
+    }
+
     // MARK: - Internals
 
     private func spawnProcess() throws {

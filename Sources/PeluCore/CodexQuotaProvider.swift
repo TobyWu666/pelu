@@ -51,6 +51,9 @@ public final class CodexQuotaProvider: @unchecked Sendable {
     private var client: CodexAppServerClient?
     private var _status: Status = .starting
     private var _latest: CodexQuotaSnapshot?
+    private var _accountUsage: CodexAccountTokenUsage?
+    private var accountUsageAttemptedAt: Date?
+    private static let accountUsageInterval: TimeInterval = 30 * 60
     private var _mode: Mode = .active
     /// When the provider last saw external activity. Drives the active→idle
     /// transition. Boot counts as activity (we want an initial active phase
@@ -83,6 +86,13 @@ public final class CodexQuotaProvider: @unchecked Sendable {
 
     public func latestSnapshot() -> CodexQuotaSnapshot? {
         queue.sync { _latest }
+    }
+
+    /// Account-wide daily tokens from `account/usage/read`, refreshed at most
+    /// every 30 minutes after a successful quota read. Failures keep the last
+    /// value and never affect the quota backoff.
+    public func latestAccountTokenUsage() -> CodexAccountTokenUsage? {
+        queue.sync { _accountUsage }
     }
 
     public func currentStatus() -> Status {
@@ -302,6 +312,7 @@ public final class CodexQuotaProvider: @unchecked Sendable {
                     NSLog("Pelu Codex provider: read OK primary=\(snap.rateLimits.primary?.usedPercent ?? -1)%% secondary=\(snap.rateLimits.secondary?.usedPercent ?? -1)%%")
                     self.onUpdate?(snap)
                     self.scheduleByCadence()
+                    self.refreshAccountUsageIfDue(client: client)
                 }
             } catch {
                 self.queue.async { [weak self] in
@@ -317,6 +328,21 @@ public final class CodexQuotaProvider: @unchecked Sendable {
                     }
                     self.scheduleReconnect(after: delay)
                 }
+            }
+        }
+    }
+
+    /// Runs on `queue`.
+    private func refreshAccountUsageIfDue(client: CodexAppServerClient) {
+        if let last = accountUsageAttemptedAt, Date().timeIntervalSince(last) < Self.accountUsageInterval { return }
+        accountUsageAttemptedAt = Date()
+        Task { [weak self] in
+            do {
+                let usage = try await client.readAccountTokenUsage()
+                guard let self else { return }
+                self.queue.async { self._accountUsage = usage }
+            } catch {
+                NSLog("Pelu Codex account usage read failed: \(error)")
             }
         }
     }

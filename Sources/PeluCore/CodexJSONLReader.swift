@@ -192,13 +192,13 @@ public final class CodexJSONLReader {
             guard let day = calendar.date(byAdding: .day, value: -offset, to: date) else { continue }
             let directory = currentSessionsDirectory(now: day)
             let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-            for url in urls where url.pathExtension == "jsonl" {
+            for url in urls where CodexRollout.isRolloutFile(url) {
                 if let stamp = FileStamp.read(at: url) { files.append(Candidate(url: url, stamp: stamp)) }
             }
         }
         let archived = codexDir.appendingPathComponent("archived_sessions")
         let urls = (try? FileManager.default.contentsOfDirectory(at: archived, includingPropertiesForKeys: nil)) ?? []
-        for url in urls where url.pathExtension == "jsonl" {
+        for url in urls where CodexRollout.isRolloutFile(url) {
             if let stamp = FileStamp.read(at: url), stamp.modifiedAt >= earliest {
                 files.append(Candidate(url: url, stamp: stamp))
             }
@@ -217,6 +217,13 @@ public final class CodexJSONLReader {
             defer { try? handle.close() }
             guard let stamp = FileStamp.read(from: handle) else { return nil }
             var state = CachedFile(stamp: stamp)
+            if CodexRollout.isCompressed(file.url) {
+                // Codex writes `.zst` once, when a thread is finished: no
+                // append resume; any stamp change means a full rescan.
+                try scanCompressed(handle: handle, state: &state)
+                if retain { cache[path] = state }
+                return state.visible
+            }
             if let previous = cache[path], previous.stamp.device == stamp.device,
                previous.stamp.inode == stamp.inode, stamp.size > previous.stamp.size,
                !previous.hasFileTimestamp,
@@ -306,6 +313,19 @@ public final class CodexJSONLReader {
                 if state.visible == nil || match.timestamp >= state.visible!.timestamp { state.visible = match }
             }
         }
+    }
+
+    /// Streams a `.jsonl.zst` rollout through the decoder; memory stays at
+    /// one zstd window plus one line, like the plain path.
+    private func scanCompressed(handle: FileHandle, state: inout CachedFile) throws {
+        let splitter = try CodexRollout.forEachLine(
+            in: handle, compressed: true, maximumLineBytes: limits.maximumLineBytes,
+            statistics: { self.lastReadStatistics.bytesRead += $0 }
+        ) { accept($0, in: &state) }
+        lastReadStatistics.oversizedLinesSkipped += splitter.oversizedLines
+        lastReadStatistics.maximumBufferedLineBytes = max(lastReadStatistics.maximumBufferedLineBytes,
+                                                          splitter.maximumBufferedBytes)
+        state.visible = state.committed
     }
 
     private func accept(_ line: Data, in state: inout CachedFile) {

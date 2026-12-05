@@ -12,18 +12,27 @@ public struct PeluMacAnalysisView: View {
     private let historyError: String?
     private let claudeCost: ClaudeCostSummary?
     private let detectedClaudePlan: ClaudePlan?
+    private let codexCost: CodexCostSummary?
+    private let codexAccountUsage: CodexAccountTokenUsage?
+    private let detectedCodexPlan: CodexPlan?
     @AppStorage("pelu.mac.claudePlan") private var claudePlanRaw = "auto"
+    @AppStorage("pelu.mac.codexPlan") private var codexPlanRaw = "auto"
     @AppStorage("pelu.mac.analysisProvider") private var providerRaw = ProviderKind.claudeCode.rawValue
     @AppStorage("pelu.mac.analysisDays") private var days = 7
     @State private var selectedDate: Date?
 
     public init(snapshot: UsageSnapshot, history: MacUsageHistory, historyError: String? = nil,
-                claudeCost: ClaudeCostSummary? = nil, detectedClaudePlan: ClaudePlan? = nil) {
+                claudeCost: ClaudeCostSummary? = nil, detectedClaudePlan: ClaudePlan? = nil,
+                codexCost: CodexCostSummary? = nil, codexAccountUsage: CodexAccountTokenUsage? = nil,
+                detectedCodexPlan: CodexPlan? = nil) {
         self.snapshot = snapshot
         self.history = history
         self.historyError = historyError
         self.claudeCost = claudeCost
         self.detectedClaudePlan = detectedClaudePlan
+        self.codexCost = codexCost
+        self.codexAccountUsage = codexAccountUsage
+        self.detectedCodexPlan = detectedCodexPlan
     }
 
     public var body: some View {
@@ -68,7 +77,9 @@ public struct PeluMacAnalysisView: View {
                 }
 
                 if provider == .claudeCode {
-                    costSection(start: start, now: now)
+                    claudeCostSection(start: start, now: now)
+                } else if provider == .codex {
+                    codexCostSection(start: start, now: now)
                 }
 
                 section("用量走勢", caption: trendCaption(windows)) {
@@ -104,7 +115,7 @@ public struct PeluMacAnalysisView: View {
                     }
                 }
 
-                providerSection(metric: metric, now: now)
+                providerSection(metric: metric, start: start, now: now)
 
                 Text("資料只存在這台 Mac，保留 30 天。Pelu 關閉或電腦睡眠時不會記錄，圖上會留白。")
                     .font(.caption)
@@ -324,42 +335,83 @@ public struct PeluMacAnalysisView: View {
         return (detectedClaudePlan ?? .pro, detectedClaudePlan != nil)
     }
 
+    private var codexPlan: (plan: CodexPlan, detected: Bool) {
+        if let chosen = CodexPlan(rawValue: codexPlanRaw) { return (chosen, false) }
+        return (detectedCodexPlan ?? .plus, detectedCodexPlan != nil)
+    }
+
     private var rangeName: String { days == 1 ? "過去 24 小時" : "過去 \(days) 天" }
 
     @ViewBuilder
-    private func costSection(start: Date, now: Date) -> some View {
+    private func claudeCostSection(start: Date, now: Date) -> some View {
         section("費用估算", caption: "把這台 Mac 上 Claude Code 的 Token 用量，用 Claude API 公開價格換算，看訂閱幫你省了多少。不含 claude.ai 網頁與手機上的對話；方案月費依天數平均分攤。") {
             if let cost = claudeCost {
-                let apiUSD = cost.usd(since: start)
                 let plan = claudePlan
-                let planUSD = plan.plan.monthlyUSD * Double(days) / 30
-                let saved = apiUSD - planUSD
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 12) {
-                        statTile("API 計價約", value: Self.usd(apiUSD), detail: rangeName + "，若改用 API 付費")
-                        statTile("方案費用", value: Self.usd(planUSD),
-                                 detail: "\(plan.plan.title) $\(Int(plan.plan.monthlyUSD))／月" + (days == 30 ? "" : "，分攤 \(days) 天"))
-                        statTile(saved >= 0 ? "省下" : "多付", value: Self.usd(abs(saved)),
-                                 detail: planUSD > 0 && apiUSD > 0 ? "API 費用是方案的 \(Self.multiple(apiUSD / planUSD))" : "這段期間幾乎沒有使用",
-                                 tint: saved >= 0 ? PeluTheme.teal : PeluTheme.coral)
-                    }
-                    let bars = Self.costBars(cost.buckets, since: start, days: days)
-                    if bars.isEmpty {
-                        Text(rangeName + "沒有 Claude Code 用量").foregroundStyle(.secondary)
-                    } else {
-                        costChart(bars, planPerBar: plan.plan.monthlyUSD / (days == 1 ? 30 * 24 : 30), start: start, now: now)
-                    }
-                    HStack(alignment: .firstTextBaseline) {
-                        modelBreakdown(cost.usdByModel)
-                        Spacer()
-                        planPicker(plan)
-                    }
+                costBody(apiUSD: cost.usd(since: start), planTitle: plan.plan.title, planMonthlyUSD: plan.plan.monthlyUSD,
+                         buckets: cost.buckets, emptyText: rangeName + "沒有 Claude Code 用量", start: start, now: now) {
+                    modelBreakdown(cost.usdByModel, unpricedTokens: 0)
+                } picker: {
+                    planPicker(title: plan.plan.title, raw: $claudePlanRaw, detected: plan.detected,
+                               detectedTitle: detectedClaudePlan?.title,
+                               options: ClaudePlan.allCases.map { ($0.rawValue, $0.title, $0.monthlyUSD) })
                 }
             } else {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("正在讀取 Claude Code 紀錄…").foregroundStyle(.secondary)
+                loading("正在讀取 Claude Code 紀錄…")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func codexCostSection(start: Date, now: Date) -> some View {
+        section("費用估算", caption: "把這台 Mac 上執行的 Codex 工作階段，依各模型的 OpenAI API 公開價格（標準方案）換算，看訂閱幫你省了多少。雲端與其他電腦上的工作不在這裡，總量見下方「Token 用在哪裡」；方案月費依天數平均分攤。") {
+            if let cost = codexCost {
+                let plan = codexPlan
+                costBody(apiUSD: cost.usd(since: start), planTitle: plan.plan.title, planMonthlyUSD: plan.plan.monthlyUSD,
+                         buckets: cost.buckets, emptyText: rangeName + "這台 Mac 沒有 Codex 工作階段", start: start, now: now) {
+                    modelBreakdown(cost.usdByModel, unpricedTokens: cost.unpricedTokens)
+                } picker: {
+                    planPicker(title: plan.plan.title, raw: $codexPlanRaw, detected: plan.detected,
+                               detectedTitle: detectedCodexPlan?.title,
+                               options: CodexPlan.allCases.map { ($0.rawValue, $0.title, $0.monthlyUSD) })
                 }
+            } else {
+                loading("正在讀取 Codex 紀錄…")
+            }
+        }
+    }
+
+    private func loading(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+
+    private func costBody<Breakdown: View, Picker: View>(
+        apiUSD: Double, planTitle: String, planMonthlyUSD: Double, buckets: [ClaudeCostBucket], emptyText: String,
+        start: Date, now: Date, @ViewBuilder breakdown: () -> Breakdown, @ViewBuilder picker: () -> Picker
+    ) -> some View {
+        let planUSD = planMonthlyUSD * Double(days) / 30
+        let saved = apiUSD - planUSD
+        let bars = Self.costBars(buckets, since: start, days: days)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                statTile("API 計價約", value: Self.usd(apiUSD), detail: rangeName + "，若改用 API 付費")
+                statTile("方案費用", value: Self.usd(planUSD),
+                         detail: "\(planTitle) $\(Int(planMonthlyUSD))／月" + (days == 30 ? "" : "，分攤 \(days) 天"))
+                statTile(saved >= 0 ? "省下" : "多付", value: Self.usd(abs(saved)),
+                         detail: planUSD > 0 && apiUSD > 0 ? "API 費用是方案的 \(Self.multiple(apiUSD / planUSD))" : "這段期間幾乎沒有使用",
+                         tint: saved >= 0 ? PeluTheme.teal : PeluTheme.coral)
+            }
+            if bars.isEmpty {
+                Text(emptyText).foregroundStyle(.secondary)
+            } else {
+                costChart(bars, planPerBar: planMonthlyUSD / (days == 1 ? 30 * 24 : 30), start: start, now: now)
+            }
+            HStack(alignment: .firstTextBaseline) {
+                breakdown()
+                Spacer()
+                picker()
             }
         }
     }
@@ -385,30 +437,35 @@ public struct PeluMacAnalysisView: View {
         .chartYAxis {
             AxisMarks(values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine()
-                AxisValueLabel { if let usd = value.as(Double.self) { Text("$\(Int(usd))") } }
+                AxisValueLabel { if let usd = value.as(Double.self) { Text(Self.usd(usd)) } }
             }
         }
         .frame(height: 140)
     }
 
-    private func modelBreakdown(_ usdByModel: [String: Double]) -> some View {
+    private func modelBreakdown(_ usdByModel: [String: Double], unpricedTokens: Int) -> some View {
         let parts = usdByModel.filter { $0.value >= 0.01 }.sorted { $0.value > $1.value }
-        return Text(parts.isEmpty ? "" : "近一個月各模型：" + parts.map { "\($0.key) \(Self.usd($0.value))" }.joined(separator: " · "))
+        var text = parts.isEmpty ? "" : "近一個月各模型：" + parts.map { "\($0.key) \(Self.usd($0.value))" }.joined(separator: " · ")
+        if unpricedTokens > 0 {
+            text += (text.isEmpty ? "" : "\n") + "另有 \(unpricedTokens.formatted(.number.notation(.compactName))) Token 來自未公布價格的模型，未計入"
+        }
+        return Text(text)
             .font(.caption)
             .foregroundStyle(.secondary)
     }
 
-    private func planPicker(_ current: (plan: ClaudePlan, detected: Bool)) -> some View {
+    private func planPicker(title: String, raw: Binding<String>, detected: Bool, detectedTitle: String?,
+                            options: [(raw: String, title: String, monthlyUSD: Double)]) -> some View {
         Menu {
-            Picker("方案", selection: $claudePlanRaw) {
-                Text("自動偵測" + (detectedClaudePlan.map { "（\($0.title)）" } ?? "")).tag("auto")
-                ForEach(ClaudePlan.allCases, id: \.rawValue) { plan in
-                    Text("\(plan.title)  $\(Int(plan.monthlyUSD))／月").tag(plan.rawValue)
+            Picker("方案", selection: raw) {
+                Text("自動偵測" + (detectedTitle.map { "（\($0)）" } ?? "")).tag("auto")
+                ForEach(options, id: \.raw) { option in
+                    Text("\(option.title)  $\(Int(option.monthlyUSD))／月").tag(option.raw)
                 }
             }
             .pickerStyle(.inline)
         } label: {
-            Text("方案：\(current.plan.title)" + (claudePlanRaw == "auto" ? (current.detected ? "（自動）" : "（預設）") : ""))
+            Text("方案：\(title)" + (raw.wrappedValue == "auto" ? (detected ? "（自動）" : "（預設）") : ""))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -433,17 +490,21 @@ public struct PeluMacAnalysisView: View {
     }
 
     static func multiple(_ ratio: Double) -> String {
-        ratio >= 10 ? "\(Int(ratio.rounded())) 倍" : String(format: "%.1f 倍", ratio)
+        if ratio < 1 { return ratio < 0.01 ? "不到 1%" : "\(Int((ratio * 100).rounded()))%" }
+        return ratio >= 10 ? "\(Int(ratio.rounded())) 倍" : String(format: "%.1f 倍", ratio)
     }
 
     // MARK: - Provider detail
 
     @ViewBuilder
-    private func providerSection(metric: UsageMetric?, now: Date) -> some View {
+    private func providerSection(metric: UsageMetric?, start: Date, now: Date) -> some View {
         switch provider {
         case .codex:
-            section("Token 用在哪裡", caption: "最近 24 小時有活動的 Codex 工作階段，累計送出與產生的 Token。快取輸入是重複送出的內容，費用較低。") {
-                tokenPanel(metric?.tokenUsage)
+            section("Token 用在哪裡", caption: "上方是整個帳號每天用掉的 Token，包含雲端、其他電腦與 ChatGPT 裡的 Codex，由 Codex 提供。下方是這台 Mac 最近 24 小時有活動的工作階段，累計送出與產生的 Token；快取輸入是重複送出的內容，費用較低。") {
+                VStack(alignment: .leading, spacing: 16) {
+                    accountTokenPanel(start: start, now: now)
+                    tokenPanel(metric?.tokenUsage)
+                }
             }
         case .cursor:
             section("帳單週期", caption: "Cursor 方案分成兩個額度：API 用於指定模型，Auto 涵蓋 Auto 與 Composer。兩者分開計算，都在帳單週期結束時重置。") {
@@ -512,22 +573,61 @@ public struct PeluMacAnalysisView: View {
                                     .frame(width: 44, alignment: .trailing)
                             }
                         }
-                        Divider()
-                        HStack {
-                            Text("換算 API 價格約")
-                            Spacer()
-                            Text(CodexPricing.estimateUSD(for: usage).formatted(.currency(code: "USD")))
-                                .monospacedDigit()
-                        }
-                        .foregroundStyle(.secondary)
                     }
                     .font(.callout)
                 }
             } else {
-                Text("尚無可用的 Token 紀錄").foregroundStyle(.secondary)
+                Text("這台 Mac 最近 24 小時沒有 Codex 工作階段").foregroundStyle(.secondary)
             }
         }
     }
+
+    @ViewBuilder
+    private func accountTokenPanel(start: Date, now: Date) -> some View {
+        if let usage = codexAccountUsage, !usage.days.isEmpty {
+            // At least a week, so the 24-hour range still shows a trend.
+            let chartStart = min(start, now.addingTimeInterval(-7 * 86400))
+            let firstDay = Calendar.current.startOfDay(for: chartStart)
+            let shown = usage.days.filter { $0.date >= firstDay }
+            // Codex publishes a day's bucket after it ends, so show the latest one.
+            let latest = usage.days.last!
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    statTile("最近一天", value: Self.tokens(latest.tokens),
+                             detail: latest.date.formatted(.dateTime.month(.defaultDigits).day()) + "，整個帳號")
+                    statTile(days == 1 ? "近 7 天" : rangeName.replacingOccurrences(of: "過去 ", with: "近 "),
+                             value: Self.tokens(usage.tokens(since: chartStart)), detail: "每天平均 \(Self.tokens(usage.tokens(since: chartStart) / max(1, shown.count)))")
+                    statTile("累計", value: usage.lifetimeTokens.map(Self.tokens) ?? "—", detail: "這個帳號用過的全部 Token")
+                }
+                Chart(shown) { day in
+                    BarMark(x: .value("日期", day.date, unit: .day), y: .value("Token", day.tokens))
+                        .foregroundStyle(PeluTheme.teal.gradient)
+                        .cornerRadius(3)
+                }
+                .chartXScale(domain: firstDay...now)
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 7)) { value in
+                        AxisGridLine()
+                        AxisValueLabel { if let date = value.as(Date.self) { Text(date.formatted(.dateTime.month(.defaultDigits).day())) } }
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                        AxisGridLine()
+                        AxisValueLabel { if let count = value.as(Int.self) { Text(Self.tokens(count)) } }
+                    }
+                }
+                .frame(height: 120)
+                Text("更新於 \(usage.fetchedAt.formatted(date: .omitted, time: .shortened))")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        } else {
+            Text("還沒讀到帳號的每日 Token：需要這台 Mac 的 Codex 已登入，Pelu 每 30 分鐘讀一次。").foregroundStyle(.secondary)
+        }
+    }
+
+    static func tokens(_ count: Int) -> String { count.formatted(.number.notation(.compactName)) }
 
     // MARK: - Building blocks
 

@@ -17,6 +17,12 @@ final class UsageMonitor: @unchecked Sendable {
     private(set) var claudeNeedsLogin = false
     /// API-equivalent cost of Claude Code's logged replies, for the analysis pane.
     private(set) var claudeCost: ClaudeCostSummary?
+    /// API-equivalent cost of this Mac's Codex rollouts, for the analysis pane.
+    private(set) var codexCost: CodexCostSummary?
+    /// Account-wide daily Codex tokens (`account/usage/read`).
+    private(set) var codexAccountUsage: CodexAccountTokenUsage?
+    /// Plan type from the latest Codex quota read.
+    private(set) var codexPlan: CodexPlan?
     /// Main-thread mirror of the recovery run, for the guide window.
     private(set) var claudeRecoveryState = ClaudeCodeRecovery.State.idle
 
@@ -53,6 +59,7 @@ final class UsageMonitor: @unchecked Sendable {
     )
     private let codexReader = CodexJSONLReader()
     private let claudeCostReader = ClaudeCostReader()
+    private let codexCostReader = CodexCostReader()
     private let costQueue = DispatchQueue(label: "org.tobywu.pelu.claude-cost", qos: .utility)
     private var costTimer: DispatchSourceTimer?
     /// Keep refreshes serial and coalesce bursts of file/provider updates.
@@ -265,7 +272,11 @@ final class UsageMonitor: @unchecked Sendable {
         self.recordedHistory = history
         let updatedHistory = historyChanged || isFirstLoad ? history : nil
         let updatedHistoryError = historyError
+        let codexAccountUsage = self.codexQuotaProvider.latestAccountTokenUsage()
+        let codexPlan = CodexPlan(planType: self.codexQuotaProvider.latestSnapshot()?.rateLimits.planType)
         DispatchQueue.main.async {
+            if let codexAccountUsage, codexAccountUsage != self.codexAccountUsage { self.codexAccountUsage = codexAccountUsage }
+            if let codexPlan, codexPlan != self.codexPlan { self.codexPlan = codexPlan }
             if let updatedHistory { self.history = updatedHistory }
             // Keep a save error visible until a later save succeeds.
             if historyChanged { self.historyError = updatedHistoryError }
@@ -438,7 +449,11 @@ final class UsageMonitor: @unchecked Sendable {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             let summary = self.claudeCostReader.scan()
-            DispatchQueue.main.async { self.claudeCost = summary }
+            let codexSummary = self.codexCostReader.scan()
+            DispatchQueue.main.async {
+                self.claudeCost = summary
+                self.codexCost = codexSummary
+            }
         }
         timer.resume()
         costTimer = timer
