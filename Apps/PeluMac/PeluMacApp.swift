@@ -33,6 +33,7 @@ final class UsageMonitor: @unchecked Sendable {
     private let claudeFilePath: URL
     private let claudeParser = ClaudeCodeParser()
     private let claudeDesktopParser = ClaudeDesktopUsageParser()
+    private let claudeRecovery = ClaudeCodeRecovery()
     /// Primary Claude source; the statusLine hook only fires in terminal sessions.
     private let claudeUsageClient = ClaudeUsageAPIClient(
         clientVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
@@ -107,6 +108,7 @@ final class UsageMonitor: @unchecked Sendable {
         claudeUsageClient.onUpdate = { [weak self] in
             self?.refresh()
         }
+        claudeRecovery.onFinish = { [weak self] in self?.refresh() }
         cursorClient.onUpdate = { [weak self] in
             self?.refresh()
         }
@@ -158,9 +160,14 @@ final class UsageMonitor: @unchecked Sendable {
             hook: hookMetric,
             desktop: self.claudeDesktopParser.read()
         )
+        let recoveryNote = claudeRecovery.update(
+            enabled: UserDefaults.standard.bool(forKey: ClaudeCodeRecovery.enabledKey),
+            expired: claudeUsageClient.credentialState == .expired,
+            measuredAt: claudeMetric.measuredAt
+        )
         if self.claudeUsageClient.credentialState == .expired,
            claudeMetric.measuredAt.map({ Date().timeIntervalSince($0) >= UsageMetric.staleAfter }) ?? true {
-            claudeMetric = claudeMetric.withNote("Claude Code 登入已過期，在終端機執行一次 claude 即可更新")
+            claudeMetric = claudeMetric.withNote(recoveryNote ?? "Claude Code 登入已過期，在終端機執行一次 claude 即可更新")
         }
 
         // Prefer app-server quota while it is fresh. If RPC has been
@@ -555,6 +562,21 @@ struct PeluMacApp: App {
         Task {
             await uploader.submit(mac)
         }
+    }
+}
+
+struct ClaudeRecoverySettingsView: View {
+    @AppStorage(ClaudeCodeRecovery.enabledKey) private var enabled = false
+    let onChange: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("自動恢復 Claude 連線", isOn: $enabled)
+            Text("資料過期時自動開啟 Terminal 執行 Claude Code，每小時最多一次。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .onChange(of: enabled) { _, _ in onChange() }
     }
 }
 
