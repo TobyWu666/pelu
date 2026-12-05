@@ -11,6 +11,10 @@ enum ProviderDetector {
         let codexInstalled: Bool
         let codexBinarySource: CodexBinarySource
         let python3Available: Bool
+        /// Cursor's app data folder exists.
+        var cursorInstalled = false
+        /// Grok Bot's app data folder exists.
+        var grokBotInstalled = false
 
         /// True when at least one provider can be tracked. If false, the app
         /// has nothing to show.
@@ -59,7 +63,9 @@ enum ProviderDetector {
             claudeHookState: hookState,
             codexInstalled: codexInstalled,
             codexBinarySource: detectCodexBinarySource(),
-            python3Available: detectPython3()
+            python3Available: detectPython3(),
+            cursorInstalled: fm.fileExists(atPath: home.appendingPathComponent("Library/Application Support/Cursor").path),
+            grokBotInstalled: fm.fileExists(atPath: home.appendingPathComponent("Library/Application Support/Grok Bot").path)
         )
     }
 

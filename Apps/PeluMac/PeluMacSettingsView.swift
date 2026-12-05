@@ -158,6 +158,7 @@ struct PeluMacSettingsView: View {
             case .analysis, .developer:
                 EmptyView()
             case .general:
+                AIToolsQuickSetupSection(monitor: monitor)
                 launchSection
                 updatesSection
             case .menuBar:
@@ -689,6 +690,175 @@ extension UsageMonitor {
     var menuBarPreviewRings: [MenuBarRings.Item] {
         menuBarPreviewProviders.enumerated().map { index, provider in
             MenuBarRings.Item(metric: previewMetric(for: provider, index: index))
+        }
+    }
+}
+
+/// 「一般」最上面的一鍵設定：找出這台 Mac 裝了哪些 AI 工具，把它們放進選單列
+/// 與面板、裝好 Claude 的 statusLine 備援，需要時開 Cursor 登入。
+struct AIToolsQuickSetupSection: View {
+    @Bindable var monitor: UsageMonitor
+    @AppStorage("pelu.mac.panelProviders") private var panelProviders = MacPanelProviders.all
+    @State private var detection: ProviderDetector.Result?
+    @State private var cursorSignedIn = false
+    @State private var isWorking = false
+    @State private var result: String?
+
+    var body: some View {
+        Section {
+            if let detection {
+                ForEach(ProviderKind.allCases, id: \.self) { provider in
+                    row(provider, state: state(of: provider, in: detection))
+                }
+                HStack(spacing: 10) {
+                    if let result {
+                        Label(result, systemImage: "checkmark.circle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .symbolRenderingMode(.multicolor)
+                            .transition(.opacity)
+                    }
+                    Spacer()
+                    Button {
+                        Task { await setUp() }
+                    } label: {
+                        if isWorking {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("一鍵設定")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isWorking || installed(in: detection).isEmpty)
+                }
+            } else {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("正在找這台 Mac 上的 AI 工具…").foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("AI 工具")
+        } footer: {
+            Text("把找到的工具放進選單列和面板，裝好 Claude Code 的 statusLine 備援；Cursor 與 Grok Bot 需要時會開登入視窗。不會改動你已有的其他 statusLine。")
+                .font(.caption)
+        }
+        .task { await detect() }
+        .onReceive(NotificationCenter.default.publisher(for: CursorWebSession.didChange).receive(on: RunLoop.main)) { _ in
+            cursorSignedIn = CursorWebSession.isSignedIn
+        }
+    }
+
+    private enum ToolState {
+        case notInstalled, ready, needsSignIn
+
+        var text: String {
+            switch self {
+            case .notInstalled: "未安裝"
+            case .ready: "已找到"
+            case .needsSignIn: "需要登入 Cursor"
+            }
+        }
+    }
+
+    private func row(_ provider: ProviderKind, state: ToolState) -> some View {
+        HStack(spacing: 10) {
+            Image(provider.assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+                .frame(width: 26, height: 26)
+                .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .opacity(state == .notInstalled ? 0.5 : 1)
+            Text(provider.displayName)
+                .foregroundStyle(state == .notInstalled ? .secondary : .primary)
+            Spacer()
+            if state != .notInstalled, isShown(provider) {
+                Text("顯示中")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 4) {
+                Image(systemName: state == .ready ? "checkmark.circle.fill" : state == .needsSignIn ? "person.crop.circle.badge.exclamationmark" : "minus.circle")
+                Text(state.text)
+            }
+            .font(.callout)
+            .foregroundStyle(state == .ready ? Color.accentColor : state == .needsSignIn ? PeluTheme.amber : .secondary)
+        }
+    }
+
+    private func state(of provider: ProviderKind, in detection: ProviderDetector.Result) -> ToolState {
+        switch provider {
+        case .claudeCode: return detection.claudeInstalled ? .ready : .notInstalled
+        case .codex: return detection.codexInstalled || detection.codexBinarySource != .notFound ? .ready : .notInstalled
+        case .cursor:
+            guard detection.cursorInstalled else { return .notInstalled }
+            return hasCursorAccess(.cursor) ? .ready : .needsSignIn
+        case .grokBot:
+            guard detection.grokBotInstalled else { return .notInstalled }
+            return hasCursorAccess(.grokBot) ? .ready : .needsSignIn
+        }
+    }
+
+    /// Pelu's own sign-in, or Cursor's plaintext token already giving numbers.
+    private func hasCursorAccess(_ provider: ProviderKind) -> Bool {
+        cursorSignedIn || monitor.snapshot.metric(for: provider)?.measuredAt != nil
+    }
+
+    private func installed(in detection: ProviderDetector.Result) -> [ProviderKind] {
+        ProviderKind.allCases.filter { state(of: $0, in: detection) != .notInstalled }
+    }
+
+    private func isShown(_ provider: ProviderKind) -> Bool {
+        let menuBar: Bool = switch provider {
+        case .claudeCode: monitor.showClaude
+        case .codex: monitor.showCodex
+        case .cursor: monitor.showCursor
+        case .grokBot: monitor.showGrokBot
+        }
+        return menuBar && panelProviders.includes(provider)
+    }
+
+    private func detect() async {
+        let found = await Task.detached { ProviderDetector.detect() }.value
+        cursorSignedIn = CursorWebSession.isSignedIn
+        detection = found
+    }
+
+    private func setUp() async {
+        isWorking = true
+        defer { isWorking = false }
+        await detect()
+        guard let detection else { return }
+        let tools = installed(in: detection)
+        guard !tools.isEmpty else { return }
+
+        monitor.showClaude = tools.contains(.claudeCode)
+        monitor.showCodex = tools.contains(.codex)
+        monitor.showCursor = tools.contains(.cursor)
+        monitor.showGrokBot = tools.contains(.grokBot)
+        panelProviders = MacPanelProviders(rawValue: tools.map(\.rawValue).joined(separator: ","))
+
+        var notes: [String] = []
+        if tools.contains(.claudeCode), detection.python3Available {
+            switch detection.claudeHookState {
+            case .unconfigured:
+                ClaudeHookInstaller.installIfNeeded()
+                notes.append("已裝好 Claude 備援")
+            case .conflict:
+                notes.append("保留你原本的 statusLine")
+            case .peluInstalled, .providerMissing:
+                break
+            }
+        }
+        let needsSignIn = tools.contains { state(of: $0, in: detection) == .needsSignIn }
+        if needsSignIn {
+            CursorSignInWindow.shared.show()
+            notes.append("請在登入視窗登入 Cursor")
+        }
+        monitor.refresh()
+        withAnimation {
+            result = (["已顯示 \(tools.map(\.displayName).joined(separator: "、"))"] + notes).joined(separator: "，")
         }
     }
 }
