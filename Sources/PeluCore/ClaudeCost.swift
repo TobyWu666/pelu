@@ -128,7 +128,7 @@ public final class ClaudeCostReader: @unchecked Sendable {
         let tokens: Int
     }
 
-    public init(root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")) {
+    public init(root: URL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/projects")) {
         self.root = root
     }
 

@@ -190,7 +190,7 @@ public final class CodexCostReader: @unchecked Sendable {
         let usage: CodexRequestUsage
     }
 
-    public init(codexDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")) {
+    public init(codexDirectory: URL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".codex")) {
         roots = [codexDirectory.appendingPathComponent("sessions"), codexDirectory.appendingPathComponent("archived_sessions")]
     }
 

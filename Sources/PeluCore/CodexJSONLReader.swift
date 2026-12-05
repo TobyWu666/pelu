@@ -37,7 +37,7 @@ public final class CodexJSONLReader {
     var cachedFileCount: Int { cache.count }
 
     public convenience init(
-        codexDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"),
+        codexDirectory: URL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".codex"),
         now: @escaping () -> Date = Date.init
     ) {
         self.init(codexDirectory: codexDirectory, now: now, limits: Limits())
