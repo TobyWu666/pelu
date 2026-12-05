@@ -74,6 +74,25 @@ private let summary = """
     #expect(token.cookie == "WorkosCursorSessionToken=user_ABC%3A%3A\(jwt)")
     #expect(token.expiresAt == Date(timeIntervalSince1970: 1_796_620_741))
 }
+
+@Test func cursorWebSessionCookieIsSentAsCapturedAndBearerUsesItsJWT() throws {
+    func b64(_ s: String) -> String {
+        Data(s.utf8).base64EncodedString()
+            .replacingOccurrences(of: "=", with: "")
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+    }
+    let jwt = "\(b64(#"{"alg":"HS256"}"#)).\(b64(#"{"sub":"google-oauth2|user_XYZ","exp":1796620741}"#)).sig"
+    let raw = "user_XYZ%3A%3A\(jwt)"
+    let token = try #require(CursorUsageClient.makeToken(sessionCookie: raw))
+    #expect(token.jwt == jwt)
+    #expect(token.cookie == "WorkosCursorSessionToken=\(raw)")
+    #expect(token.source == .pelu)
+    #expect(token.expiresAt == Date(timeIntervalSince1970: 1_796_620_741))
+    #expect(CursorUsageClient.makeToken(sessionCookie: jwt) == nil)
+    // Cursor 3.x stores its token encrypted; it must not parse as a JWT.
+    #expect(CursorUsageClient.makeToken(jwt: "cursor-safe-storage:v1:AAAA") == nil)
+}
 #endif
 
 private func cursorMac() -> MacSnapshot {

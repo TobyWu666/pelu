@@ -98,6 +98,8 @@ public final class GrokBotUsageClient: @unchecked Sendable {
     private var latest: GrokBotUsageStatus?
     private var problem: String?
 
+    private var sessionObserver: NSObjectProtocol?
+
     public var onUpdate: UpdateHandler?
 
     public init(clientVersion: String) {
@@ -106,11 +108,31 @@ public final class GrokBotUsageClient: @unchecked Sendable {
         config.timeoutIntervalForRequest = 15
         config.httpCookieStorage = nil
         session = URLSession(configuration: config)
+        sessionObserver = NotificationCenter.default.addObserver(
+            forName: CursorWebSession.didChange, object: nil, queue: nil
+        ) { [weak self] _ in self?.sessionDidChange() }
     }
 
-    /// Cursor (the token source) has been signed in on this Mac at some point.
+    deinit {
+        sessionObserver.map(NotificationCenter.default.removeObserver)
+    }
+
+    /// A Cursor token source exists: the Cursor app, or Pelu's own sign-in.
     public var isAvailable: Bool {
-        FileManager.default.fileExists(atPath: CursorUsageClient.databaseURL.path)
+        FileManager.default.fileExists(atPath: CursorUsageClient.databaseURL.path) || CursorWebSession.isSignedIn
+    }
+
+    private func sessionDidChange() {
+        queue.async {
+            self.token = nil
+            self.nextAttemptAt = .distantPast
+            self.consecutiveFailures = 0
+            self.stateLock.withLock {
+                self.latest = nil
+                self.problem = nil
+            }
+            self.onUpdate?()
+        }
     }
 
     public var isAppInstalled: Bool {
@@ -193,11 +215,12 @@ public final class GrokBotUsageClient: @unchecked Sendable {
                     self.onUpdate?()
                     return
                 }
-                if status == 401 || status == 403 { self.token = nil }
+                let rejected = status == 401 || status == 403
+                if rejected { self.token = nil }
                 self.consecutiveFailures += 1
                 let delay = Self.backoffSeconds[min(self.consecutiveFailures, Self.backoffSeconds.count) - 1]
                 self.nextAttemptAt = now.addingTimeInterval(delay)
-                self.setProblem(status == 401 || status == 403 ? "Cursor 登入已失效，請開啟 Cursor 重新登入" : "暫時讀不到 Grok Bot 用量")
+                self.setProblem(rejected ? token.source.rejectedNote : "暫時讀不到 Grok Bot 用量")
                 NSLog("Pelu Grok Bot usage failed (HTTP \(status), \(error?.localizedDescription ?? "-")), retry in \(Int(delay))s")
             }
         }.resume()
@@ -209,16 +232,19 @@ public final class GrokBotUsageClient: @unchecked Sendable {
 
     private func currentToken(now: Date) -> CursorUsageClient.Token? {
         if let token, token.expiresAt.map({ $0 > now }) ?? true { return token }
-        token = CursorUsageClient.readToken()
-        guard let token else {
-            setProblem("Grok Bot 用量要在這台 Mac 的 Cursor 登入同一個帳號")
+        token = nil
+        switch CursorUsageClient.lookupToken() {
+        case .found(let found):
+            guard found.expiresAt.map({ $0 > now }) ?? true else {
+                setProblem(found.source.expiredNote)
+                return nil
+            }
+            token = found
+            return found
+        case .encryptedInCursorApp, .missing:
+            setProblem("Grok Bot 用量透過 Cursor 帳號讀取，請在 Pelu 設定的「服務與同步」登入 Cursor")
             return nil
         }
-        guard token.expiresAt.map({ $0 > now }) ?? true else {
-            setProblem("Cursor 登入已過期，請開啟 Cursor")
-            return nil
-        }
-        return token
     }
 }
 #endif // os(macOS)
