@@ -320,7 +320,9 @@ public final class ClaudeUsageAPIClient: @unchecked Sendable {
     /// Claude Code writes the item with that tool, which keeps it trusted,
     /// while every Claude Code rewrite drops Pelu's own access and makes
     /// macOS ask for the login password again.
-    private func readCredentials() -> CredentialRead {
+    private func readCredentials() -> CredentialRead { Self.readStoredCredentials() }
+
+    private static func readStoredCredentials() -> CredentialRead {
         let result = Self.runSecurity(["find-generic-password", "-s", Self.keychainService, "-w"])
         var data: Data?
         switch result?.status {
@@ -368,6 +370,28 @@ public final class ClaudeUsageAPIClient: @unchecked Sendable {
             data.append(byte)
         }
         return data
+    }
+
+    /// Recovery asks for an immediate re-read once Claude Code refreshed its login,
+    /// instead of waiting out the expired-token retry.
+    public func credentialsDidChange() {
+        queue.async { self.nextAttemptAt = .distantPast }
+    }
+
+    /// Changes whenever Claude Code rewrites its credentials (it also rewrites
+    /// them without refreshing, so this only says when to look again).
+    /// Never prompts and never reads the secret.
+    public static func credentialsStamp() -> Date? {
+        let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/.credentials.json")
+        let fileDate = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        return [keychainItemModifiedAt(), fileDate].compactMap { $0 }.max()
+    }
+
+    /// The stored access token is valid for at least another minute. Reads it
+    /// the same way the client does (through `security`) and keeps only the expiry.
+    public static func storedTokenIsFresh(now: Date = Date()) -> Bool {
+        guard case .found(let credentials) = readStoredCredentials() else { return false }
+        return credentials.expiresAt.map { $0 > now.addingTimeInterval(60) } ?? true
     }
 
     /// Attributes are readable without the item's ACL, so this never prompts.

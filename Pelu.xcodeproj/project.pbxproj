@@ -42,6 +42,7 @@
 		200000000000000000000018 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000230 /* PrivacyInfo.xcprivacy */; };
 		FAF7DF1C2FC202F4002AA27C /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = FAF7DF1B2FC202F4002AA27C /* Sparkle */; };
 		C5A1E0B21F00000000000001 /* CursorSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5A1E0B21F00000000000002 /* CursorSignIn.swift */; };
+		C5A1E0B21F00000000000003 /* ClaudeRecoveryWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5A1E0B21F00000000000004 /* ClaudeRecoveryWindow.swift */; };
 		FAF7DF1E2FC203FF002AA27C /* PeluUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF7DF1D2FC203FF002AA27C /* PeluUpdater.swift */; };
 /* End PBXBuildFile section */
 
@@ -103,6 +104,7 @@
 		200000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		200000000000000000000007 /* PeluLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeluLiveActivity.swift; sourceTree = "<group>"; };
 		C5A1E0B21F00000000000002 /* CursorSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorSignIn.swift; sourceTree = "<group>"; };
+		C5A1E0B21F00000000000004 /* ClaudeRecoveryWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeRecoveryWindow.swift; sourceTree = "<group>"; };
 		FAF7DF1D2FC203FF002AA27C /* PeluUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeluUpdater.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -191,6 +193,7 @@
 			children = (
 				FAF7DF1D2FC203FF002AA27C /* PeluUpdater.swift */,
 				C5A1E0B21F00000000000002 /* CursorSignIn.swift */,
+				C5A1E0B21F00000000000004 /* ClaudeRecoveryWindow.swift */,
 				100000000000000000000203 /* PeluMacApp.swift */,
 				100000000000000000000219 /* MacIdentity.swift */,
 				100000000000000000000220 /* ClaudeHookInstaller.swift */,
@@ -393,6 +396,7 @@
 			files = (
 				FAF7DF1E2FC203FF002AA27C /* PeluUpdater.swift in Sources */,
 				C5A1E0B21F00000000000001 /* CursorSignIn.swift in Sources */,
+				C5A1E0B21F00000000000003 /* ClaudeRecoveryWindow.swift in Sources */,
 				100000000000000000000103 /* PeluMacApp.swift in Sources */,
 				100000000000000000000119 /* MacIdentity.swift in Sources */,
 				100000000000000000000120 /* ClaudeHookInstaller.swift in Sources */,

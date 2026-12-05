@@ -12,6 +12,11 @@ final class UsageMonitor: @unchecked Sendable {
     /// Main-thread mirror of `recordedHistory` for the analysis window.
     private(set) var history = MacUsageHistory()
     private(set) var historyError: String?
+    /// Claude Code's login has expired and its readings are stale: the panel
+    /// offers「立即恢復」.
+    private(set) var claudeNeedsLogin = false
+    /// Main-thread mirror of the recovery run, for the guide window.
+    private(set) var claudeRecoveryState = ClaudeCodeRecovery.State.idle
 
     var showClaude: Bool {
         didSet { UserDefaults.standard.set(showClaude, forKey: "pelu.menubar.showClaude") }
@@ -108,7 +113,13 @@ final class UsageMonitor: @unchecked Sendable {
         claudeUsageClient.onUpdate = { [weak self] in
             self?.refresh()
         }
-        claudeRecovery.onFinish = { [weak self] in self?.refresh() }
+        claudeRecovery.onStateChange = { [weak self] state in
+            guard let self else { return }
+            // Read the new login now instead of waiting out the API backoff.
+            if state == .finished(.succeeded) { self.claudeUsageClient.credentialsDidChange() }
+            DispatchQueue.main.async { self.claudeRecoveryState = state }
+            self.refresh()
+        }
         cursorClient.onUpdate = { [weak self] in
             self?.refresh()
         }
@@ -135,6 +146,21 @@ final class UsageMonitor: @unchecked Sendable {
     /// from jsonl FSEvents handlers and from popover-becomes-key.
     func markCodexActive() {
         codexQuotaProvider.markActive()
+    }
+
+    /// Runs Claude Code hidden now, whatever the auto-recovery switch says.
+    /// Does nothing while a run is already going.
+    func recoverClaudeNow() {
+        _ = claudeRecovery.recoverNow()
+    }
+
+    /// The guide's「在終端機完成」.
+    func recoverClaudeInTerminal() {
+        claudeRecovery.recoverInTerminal()
+    }
+
+    func cancelClaudeRecovery() {
+        claudeRecovery.cancel()
     }
 
     func refresh() {
@@ -165,9 +191,10 @@ final class UsageMonitor: @unchecked Sendable {
             expired: claudeUsageClient.credentialState == .expired,
             measuredAt: claudeMetric.measuredAt
         )
-        if self.claudeUsageClient.credentialState == .expired,
-           claudeMetric.measuredAt.map({ Date().timeIntervalSince($0) >= UsageMetric.staleAfter }) ?? true {
-            claudeMetric = claudeMetric.withNote(recoveryNote ?? "Claude Code 登入已過期，在終端機執行一次 claude 即可更新")
+        let claudeNeedsLogin = self.claudeUsageClient.credentialState == .expired
+            && (claudeMetric.measuredAt.map({ Date().timeIntervalSince($0) >= UsageMetric.staleAfter }) ?? true)
+        if claudeNeedsLogin {
+            claudeMetric = claudeMetric.withNote(recoveryNote ?? "Claude Code 登入已過期，按「立即恢復」或在終端機執行 claude")
         }
 
         // Prefer app-server quota while it is fresh. If RPC has been
@@ -236,6 +263,7 @@ final class UsageMonitor: @unchecked Sendable {
             // Keep a save error visible until a later save succeeds.
             if historyChanged { self.historyError = updatedHistoryError }
             self.snapshot = snap
+            self.claudeNeedsLogin = claudeNeedsLogin
             self.updateCodexFileWatchers(fileURLs: watchedCodexFiles)
             self.updateCodexDirectoryWatcher(directoryURL: codexSessionsDirectory)
             self.rescheduleResetTimers(for: snap)
@@ -572,7 +600,7 @@ struct ClaudeRecoverySettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("自動恢復 Claude 連線", isOn: $enabled)
-            Text("資料過期時自動開啟 Terminal 執行 Claude Code，每小時最多一次。")
+            Text("登入過期時在背景更新 Claude Code 登入，不開視窗，每小時最多一次。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -592,7 +620,15 @@ private struct MacMenuBarContent<BottomBar: View>: View {
     @State private var didTryOpenOnboarding = false
 
     var body: some View {
-        PeluMacDashboardView(snapshot: monitor.snapshot, refreshAction: { monitor.refresh() }, analysisAction: { openFrontWindow(id: "pelu-analysis") })
+        PeluMacDashboardView(
+            snapshot: monitor.snapshot,
+            refreshAction: { monitor.refresh() },
+            analysisAction: { openFrontWindow(id: "pelu-analysis") },
+            claudeRecoveryAction: monitor.claudeNeedsLogin ? {
+                ClaudeRecoveryWindow.shared.show(monitor: monitor)
+                monitor.recoverClaudeNow()
+            } : nil
+        )
             .frame(width: 392)
             .overlay(alignment: .bottomTrailing) {
                 bottomBar()

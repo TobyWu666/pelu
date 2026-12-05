@@ -56,11 +56,16 @@ public struct PeluMacDashboardView: View {
     private let snapshot: UsageSnapshot
     private let refreshAction: () -> Void
     private let analysisAction: (() -> Void)?
+    private let claudeRecoveryAction: (() -> Void)?
 
-    public init(snapshot: UsageSnapshot, refreshAction: @escaping () -> Void, analysisAction: (() -> Void)? = nil) {
+    /// `claudeRecoveryAction` is set only while Claude Code's login has expired;
+    /// the Claude card then offers「立即恢復」.
+    public init(snapshot: UsageSnapshot, refreshAction: @escaping () -> Void, analysisAction: (() -> Void)? = nil,
+                claudeRecoveryAction: (() -> Void)? = nil) {
         self.snapshot = snapshot
         self.refreshAction = refreshAction
         self.analysisAction = analysisAction
+        self.claudeRecoveryAction = claudeRecoveryAction
     }
 
     public var body: some View {
@@ -78,7 +83,8 @@ public struct PeluMacDashboardView: View {
                         }
                     }
                 }
-                MacQuotaCard(metric: selected, now: context.date)
+                MacQuotaCard(metric: selected, now: context.date,
+                             recoveryAction: selected.provider == .claudeCode ? claudeRecoveryAction : nil)
                     .id(selected.provider)
                 footer
             }
@@ -258,6 +264,7 @@ private struct MacQuotaCard: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let metric: UsageMetric
     let now: Date
+    var recoveryAction: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -323,7 +330,7 @@ private struct MacQuotaCard: View {
                 .frame(maxWidth: .infinity)
             }
 
-            if visibleNote != nil || staleSince != nil {
+            if visibleNote != nil || staleSince != nil || recoveryAction != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: staleSince != nil ? "clock.badge.exclamationmark" : "info.circle")
                     VStack(alignment: .leading, spacing: 2) {
@@ -334,6 +341,12 @@ private struct MacQuotaCard: View {
                             Text("資料更新於 \(UpdatedAtFormatter.string(from: staleSince))")
                                 .foregroundStyle(.tertiary)
                         }
+                    }
+                    if let recoveryAction {
+                        Spacer(minLength: 6)
+                        Button("立即恢復", action: recoveryAction)
+                            .controlSize(.small)
+                            .help("開啟 Terminal 執行 Claude Code 更新登入，45 秒後自動結束")
                     }
                 }
                 .font(.system(size: 10.5))
