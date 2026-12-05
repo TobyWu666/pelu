@@ -131,36 +131,23 @@ public struct PeluMacAnalysisView: View {
     // MARK: - Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center) {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("用量分析").font(.system(size: 22, weight: .semibold))
-                Spacer(minLength: 12)
-                providerPicker
-            }
-            HStack(alignment: .center) {
                 Text("看額度用得多快、會不會在重置前用完。").foregroundStyle(.secondary)
+            }
+            HStack(alignment: .center, spacing: 12) {
+                AnalysisSegmentedControl(
+                    options: providers.map { ($0.rawValue, $0.displayName) },
+                    selection: Binding(get: { provider.rawValue }, set: { providerRaw = $0 })
+                )
                 Spacer(minLength: 12)
-                Picker("範圍", selection: $days) {
-                    Text("24 小時").tag(1)
-                    Text("7 天").tag(7)
-                    Text("30 天").tag(30)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 210)
+                AnalysisSegmentedControl(
+                    options: [(1, "24 小時"), (7, "7 天"), (30, "30 天")],
+                    selection: $days
+                )
             }
         }
-    }
-
-    private var providerPicker: some View {
-            Picker("服務", selection: Binding(get: { provider.rawValue }, set: { providerRaw = $0 })) {
-                ForEach(providers) { provider in
-                    Text(provider.displayName).tag(provider.rawValue)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
     }
 
     // MARK: - Trend
@@ -878,5 +865,47 @@ private struct TokenPart: Identifiable {
     let count: Int
     let color: Color
     var id: String { name }
+}
+/// A quiet segmented control: a faint track, the chosen option on a raised
+/// neutral pill. The system one fills the selection with the accent color,
+/// which is too loud for two of them stacked above charts.
+private struct AnalysisSegmentedControl<Value: Hashable>: View {
+    let options: [(Value, String)]
+    @Binding var selection: Value
+    @Namespace private var pill
+    @State private var hovered: Value?
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { value, title in
+                let isSelected = value == selection
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selection = value }
+                } label: {
+                    Text(title)
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .primary : (hovered == value ? .primary : .secondary))
+                        .padding(.horizontal, 12)
+                        .frame(height: 24)
+                        .background {
+                            if isSelected {
+                                Capsule(style: .continuous)
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white)
+                                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.3 : 0.12), radius: 1.5, y: 0.5)
+                                    .matchedGeometryEffect(id: "pill", in: pill)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovered = $0 ? value : (hovered == value ? nil : hovered) }
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.06)))
+        .fixedSize()
+    }
 }
 #endif
