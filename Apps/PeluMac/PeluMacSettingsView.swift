@@ -305,38 +305,8 @@ struct PeluMacSettingsView: View {
         }
     }
 
-    private var menuBarPreviewProviders: [ProviderKind] {
-        let enabled = [(ProviderKind.claudeCode, monitor.showClaude), (.codex, monitor.showCodex), (.cursor, monitor.showCursor), (.grokBot, monitor.showGrokBot)]
-            .filter(\.1).map(\.0)
-        return enabled.isEmpty ? [.claudeCode] : enabled
-    }
-
-    /// Live numbers when there are any, otherwise a plausible sample.
-    private func previewMetric(for provider: ProviderKind, index: Int) -> UsageMetric {
-        if let live = monitor.snapshot.metric(for: provider), live.usedPercent != nil {
-            return live
-        }
-        let samples: [Double] = [37, 12, 64, 8]
-        return UsageMetric(
-            provider: provider,
-            usedPercent: samples[index % samples.count],
-            primaryWindowDurationMins: 300,
-            resetDate: Date().addingTimeInterval(Double(60 + index * 50) * 60)
-        )
-    }
-
-    private var menuBarPreviewText: String {
-        menuBarPreviewProviders.enumerated().compactMap { index, provider in
-            previewMetric(for: provider, index: index).usedPercent.map { "\(provider.menuBarLetter) \(Int($0.rounded()))%" }
-        }
-        .joined(separator: " · ")
-    }
-
-    private var menuBarPreviewRings: [MenuBarRings.Item] {
-        menuBarPreviewProviders.enumerated().map { index, provider in
-            MenuBarRings.Item(metric: previewMetric(for: provider, index: index))
-        }
-    }
+    private var menuBarPreviewText: String { monitor.menuBarPreviewText }
+    private var menuBarPreviewRings: [MenuBarRings.Item] { monitor.menuBarPreviewRings }
 
     // MARK: - Panel
 
@@ -584,7 +554,7 @@ private struct ProviderToggleRow: View {
 }
 
 /// A selectable card with a preview of the style above its name.
-private struct StyleChoiceCard<Preview: View>: View {
+struct StyleChoiceCard<Preview: View>: View {
     let title: String
     let isSelected: Bool
     let action: () -> Void
@@ -618,7 +588,7 @@ private struct StyleChoiceCard<Preview: View>: View {
 }
 
 /// A slice of menu bar to show the label on.
-private struct MenuBarPreview<Content: View>: View {
+struct MenuBarPreview<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -682,6 +652,43 @@ private struct BarsStylePreview: View {
                 }
             }
             .frame(height: 3)
+        }
+    }
+}
+
+/// Menu bar previews shared by settings and onboarding: live numbers when
+/// there are any, otherwise a plausible sample.
+extension UsageMonitor {
+    var menuBarPreviewProviders: [ProviderKind] {
+        let enabled = [(ProviderKind.claudeCode, showClaude), (.codex, showCodex), (.cursor, showCursor), (.grokBot, showGrokBot)]
+            .filter(\.1).map(\.0)
+        return enabled.isEmpty ? [.claudeCode] : enabled
+    }
+
+    /// Live numbers when there are any, otherwise a plausible sample.
+    func previewMetric(for provider: ProviderKind, index: Int) -> UsageMetric {
+        if let live = snapshot.metric(for: provider), live.usedPercent != nil {
+            return live
+        }
+        let samples: [Double] = [37, 12, 64, 8]
+        return UsageMetric(
+            provider: provider,
+            usedPercent: samples[index % samples.count],
+            primaryWindowDurationMins: 300,
+            resetDate: Date().addingTimeInterval(Double(60 + index * 50) * 60)
+        )
+    }
+
+    var menuBarPreviewText: String {
+        menuBarPreviewProviders.enumerated().compactMap { index, provider in
+            previewMetric(for: provider, index: index).usedPercent.map { "\(provider.menuBarLetter) \(Int($0.rounded()))%" }
+        }
+        .joined(separator: " · ")
+    }
+
+    var menuBarPreviewRings: [MenuBarRings.Item] {
+        menuBarPreviewProviders.enumerated().map { index, provider in
+            MenuBarRings.Item(metric: previewMetric(for: provider, index: index))
         }
     }
 }

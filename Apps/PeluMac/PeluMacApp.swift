@@ -531,9 +531,10 @@ struct PeluMacApp: App {
         }
 
         Window("歡迎使用 Pelu", id: PeluMacApp.onboardingWindowID) {
-            MacOnboardingView()
+            MacOnboardingView(monitor: monitor)
         }
-        .defaultSize(width: 520, height: 460)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 600, height: 470)
         .windowResizability(.contentSize)
 
         Window("Pelu 設定", id: PeluMacApp.settingsWindowID) {
@@ -689,7 +690,8 @@ private struct MacMenuBarContent<BottomBar: View>: View {
 
                 // `Window` scenes on macOS don't auto-open with MenuBarExtra
                 // apps, so we trigger the onboarding window from here once.
-                guard !didTryOpenOnboarding, !onboardingCompleted else { return }
+                // Also once after an update that has a new-features page.
+                guard !didTryOpenOnboarding, !onboardingCompleted || WhatsNew.isPending else { return }
                 didTryOpenOnboarding = true
                 openFrontWindow(id: PeluMacApp.onboardingWindowID)
             }
