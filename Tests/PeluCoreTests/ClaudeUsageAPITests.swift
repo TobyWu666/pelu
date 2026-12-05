@@ -160,3 +160,29 @@ private let desktopHistory = """
     #expect(plan(#""subscriptionType":"team""#) == nil)
     #expect(plan(#""expiresAt":1"#) == nil)
 }
+
+@Test func claudeUsageAPIReadsResetCreditsFromCedarEmber() throws {
+    let data = Data("""
+    {"five_hour":{"utilization":40,"resets_at":"2026-12-05T11:00:00+00:00"},
+     "seven_day":{"utilization":20,"resets_at":"2026-12-09T11:00:00+00:00"},
+     "cedar_ember":{"eligible":true,"next_grant_id":"g1","grants":[
+       {"id":"g1","label":"x","resets_total":2,"resets_left":2,"ends_at":"2026-12-20T00:00:00Z","paused":false,"type":"full"},
+       {"id":"g2","resets_total":1,"resets_left":1,"ends_at":"2026-12-10T00:00:00.123456+00:00","paused":true},
+       {"id":"g3","resets_total":1,"resets_left":0,"ends_at":"2026-12-07T00:00:00Z"},
+       {"id":"g4","resets_total":1,"resets_left":1,"ends_at":"2026-12-15T00:00:00Z"}]}}
+    """.utf8)
+    let now = Date(timeIntervalSince1970: 1_796_450_000)
+    let metric = try ClaudeUsageAPIParser().parse(data: data, fetchedAt: now, generatedAt: now)
+    #expect(metric.resetCredits?.availableCount == 3)
+    #expect(metric.resetCredits?.nextExpiry == ISO8601DateFormatter().date(from: "2026-12-15T00:00:00Z"))
+
+    // Whichever reading wins the merge, the API's credits stay.
+    let newerHook = UsageMetric(provider: .claudeCode, usedPercent: 50, measuredAt: now.addingTimeInterval(60))
+    #expect(ClaudeUsageAPIParser.merge(api: metric, hook: newerHook).resetCredits?.availableCount == 3)
+}
+
+@Test func claudeUsageAPIIgnoresIneligibleOrMissingResetCredits() throws {
+    #expect(ClaudeUsageAPIParser.resetCredits(nil) == nil)
+    #expect(ClaudeUsageAPIParser.resetCredits(["eligible": false, "grants": [["resets_left": 1]]]) == nil)
+    #expect(ClaudeUsageAPIParser.resetCredits(["eligible": true])?.availableCount == 0)
+}

@@ -33,13 +33,37 @@ public struct ClaudeUsageAPIParser: Sendable {
             resetDate: resetDate,
             weeklyResetDate: weeklyResetDate,
             dataSource: .officialQuota,
-            measuredAt: fetchedAt
+            measuredAt: fetchedAt,
+            resetCredits: Self.resetCredits(object["cedar_ember"])
         ).effective(at: generatedAt)
+    }
+
+    /// Claude's free limit resets ("cedar_ember" block): unpaused grants'
+    /// `resets_left`, and the soonest `ends_at` among those with any left.
+    /// Only counts and dates are read. nil when the block is missing or the
+    /// account isn't eligible.
+    static func resetCredits(_ value: Any?) -> UsageResetCredits? {
+        guard let block = value as? [String: Any], block["eligible"] as? Bool == true else { return nil }
+        let grants = (block["grants"] as? [[String: Any]] ?? []).filter { ($0["paused"] as? Bool) != true }
+        var count = 0
+        var expiries: [Date] = []
+        for grant in grants {
+            let left = (grant["resets_left"] as? NSNumber)?.intValue ?? 0
+            guard left > 0 else { continue }
+            count += left
+            if let end = date(grant["ends_at"]) { expiries.append(end) }
+        }
+        return UsageResetCredits(availableCount: count, nextExpiry: expiries.min())
     }
 
     /// Prefer whichever reading is newer. The API and the Claude app have no
     /// session context or cost, so those stay from the hook when it has them.
     public static func merge(api: UsageMetric?, hook: UsageMetric, desktop: UsageMetric? = nil) -> UsageMetric {
+        // Reset credits only come from the API; keep them whichever reading wins.
+        mergeReadings(api: api, hook: hook, desktop: desktop).withResetCredits(api?.resetCredits)
+    }
+
+    private static func mergeReadings(api: UsageMetric?, hook: UsageMetric, desktop: UsageMetric?) -> UsageMetric {
         let official = mergeOfficial(api: api, hook: hook)
         guard let desktop, desktop.usedPercent != nil || desktop.weeklyPercent != nil,
               let desktopAt = desktop.measuredAt else { return official }
@@ -124,7 +148,9 @@ public final class ClaudeUsageAPIClient: @unchecked Sendable {
         case denied
     }
 
-    private static let endpoint = URL(string: "https://api.anthropic.com/api/oauth/usage")!
+    /// `cedar_ember=1` adds the account's free limit resets to the same
+    /// response (as Claude Code's own status read does); no extra request.
+    private static let endpoint = URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1")!
     private static let keychainService = "Claude Code-credentials"
     /// Minimum spacing while transcripts show new Claude activity.
     static let activeInterval: TimeInterval = 300

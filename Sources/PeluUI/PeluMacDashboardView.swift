@@ -331,7 +331,7 @@ private struct MacQuotaCard: View {
             }
 
             if let credits = metric.resetCredits, credits.availableCount > 0 {
-                MacResetCreditsRow(credits: credits, now: now)
+                MacResetCreditsRow(credits: credits, provider: metric.provider, now: now)
             }
 
             if visibleNote != nil || staleSince != nil || recoveryAction != nil {
@@ -435,7 +435,17 @@ private struct MacQuotaCard: View {
 /// Free limit resets the account holds. Pelu never redeems them.
 private struct MacResetCreditsRow: View {
     let credits: UsageResetCredits
+    let provider: ProviderKind
     let now: Date
+
+    private var helpText: String {
+        switch provider {
+        case .claudeCode:
+            "帳號送的免費額度重置，在 Claude Code 撞到用量上限時可以選擇使用。Pelu 只顯示，不會替你使用。"
+        default:
+            "帳號送的免費額度重置，可在 Codex 裡使用，一張會把 5 小時與每週額度一起歸零。Pelu 只顯示，不會替你使用。"
+        }
+    }
 
     var body: some View {
         HStack(spacing: 7) {
@@ -454,7 +464,7 @@ private struct MacResetCreditsRow: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .background(PeluTheme.teal.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .help("帳號送的免費額度重置，可在 Codex 裡使用，一張會把 5 小時與每週額度一起歸零。Pelu 只顯示，不會替你使用。")
+        .help(helpText)
         .accessibilityElement(children: .combine)
     }
 
