@@ -149,3 +149,14 @@ private let desktopHistory = """
     #expect(ClaudeUsageAPIClient.parseCredentials(Data("abc".utf8)) == nil)
 }
 #endif
+
+@Test func claudePlanComesFromTheStoredLogin() {
+    func plan(_ fields: String) -> ClaudePlan? {
+        ClaudeUsageAPIClient.parsePlan(Data(#"{"claudeAiOauth":{"accessToken":"x",\#(fields)}}"#.utf8))
+    }
+    #expect(plan(#""subscriptionType":"pro","rateLimitTier":"default_claude_ai""#) == .pro)
+    #expect(plan(#""subscriptionType":"max","rateLimitTier":"default_claude_max_20x""#) == .max20)
+    #expect(plan(#""subscriptionType":"max","rateLimitTier":"default_claude_max_5x""#) == .max5)
+    #expect(plan(#""subscriptionType":"team""#) == nil)
+    #expect(plan(#""expiresAt":1"#) == nil)
+}

@@ -343,7 +343,28 @@ public final class ClaudeUsageAPIClient: @unchecked Sendable {
                 .appendingPathComponent(".claude/.credentials.json"))
         }
         guard let data, let credentials = Self.parseCredentials(data) else { return .missing }
+        let plan = Self.parsePlan(data)
+        planLock.withLock { _detectedPlan = plan }
         return .found(credentials)
+    }
+
+    private static let planLock = NSLock()
+    nonisolated(unsafe) private static var _detectedPlan: ClaudePlan?
+
+    /// The subscription in the login Pelu last read; nil until then or when
+    /// the login doesn't say.
+    public static var detectedPlan: ClaudePlan? { planLock.withLock { _detectedPlan } }
+
+    static func parsePlan(_ data: Data) -> ClaudePlan? {
+        guard let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return nil
+        }
+        let json = text.hasPrefix("{") ? Data(text.utf8) : hexDecoded(text)
+        guard let json,
+              let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let oauth = object["claudeAiOauth"] as? [String: Any] else { return nil }
+        return ClaudePlan(subscriptionType: oauth["subscriptionType"] as? String,
+                          rateLimitTier: oauth["rateLimitTier"] as? String)
     }
 
     /// Accepts the credentials JSON, or its hex form (what `security -w`

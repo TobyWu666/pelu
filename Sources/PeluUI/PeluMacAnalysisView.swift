@@ -10,14 +10,20 @@ public struct PeluMacAnalysisView: View {
     private let snapshot: UsageSnapshot
     private let history: MacUsageHistory
     private let historyError: String?
+    private let claudeCost: ClaudeCostSummary?
+    private let detectedClaudePlan: ClaudePlan?
+    @AppStorage("pelu.mac.claudePlan") private var claudePlanRaw = "auto"
     @AppStorage("pelu.mac.analysisProvider") private var providerRaw = ProviderKind.claudeCode.rawValue
     @AppStorage("pelu.mac.analysisDays") private var days = 7
     @State private var selectedDate: Date?
 
-    public init(snapshot: UsageSnapshot, history: MacUsageHistory, historyError: String? = nil) {
+    public init(snapshot: UsageSnapshot, history: MacUsageHistory, historyError: String? = nil,
+                claudeCost: ClaudeCostSummary? = nil, detectedClaudePlan: ClaudePlan? = nil) {
         self.snapshot = snapshot
         self.history = history
         self.historyError = historyError
+        self.claudeCost = claudeCost
+        self.detectedClaudePlan = detectedClaudePlan
     }
 
     public var body: some View {
@@ -61,20 +67,13 @@ public struct PeluMacAnalysisView: View {
                     }
                 }
 
+                if provider == .claudeCode {
+                    costSection(start: start, now: now)
+                }
+
                 section("用量走勢", caption: trendCaption(windows)) {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            legend(windows)
-                            Spacer()
-                            Picker("範圍", selection: $days) {
-                                Text("24 小時").tag(1)
-                                Text("7 天").tag(7)
-                                Text("30 天").tag(30)
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .frame(width: 210)
-                        }
+                        legend(windows)
                         if series.allSatisfy({ $0.points.isEmpty }) {
                             emptyHistory.frame(height: 220)
                         } else {
@@ -127,7 +126,18 @@ public struct PeluMacAnalysisView: View {
                 Spacer(minLength: 12)
                 providerPicker
             }
-            Text("看額度用得多快、會不會在重置前用完。").foregroundStyle(.secondary)
+            HStack(alignment: .center) {
+                Text("看額度用得多快、會不會在重置前用完。").foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                Picker("範圍", selection: $days) {
+                    Text("24 小時").tag(1)
+                    Text("7 天").tag(7)
+                    Text("30 天").tag(30)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 210)
+            }
         }
     }
 
@@ -305,6 +315,125 @@ public struct PeluMacAnalysisView: View {
             }
         }
         .frame(height: 120)
+    }
+
+    // MARK: - Cost
+
+    private var claudePlan: (plan: ClaudePlan, detected: Bool) {
+        if let chosen = ClaudePlan(rawValue: claudePlanRaw) { return (chosen, false) }
+        return (detectedClaudePlan ?? .pro, detectedClaudePlan != nil)
+    }
+
+    private var rangeName: String { days == 1 ? "過去 24 小時" : "過去 \(days) 天" }
+
+    @ViewBuilder
+    private func costSection(start: Date, now: Date) -> some View {
+        section("費用估算", caption: "把這台 Mac 上 Claude Code 的 Token 用量，用 Claude API 公開價格換算，看訂閱幫你省了多少。不含 claude.ai 網頁與手機上的對話；方案月費依天數平均分攤。") {
+            if let cost = claudeCost {
+                let apiUSD = cost.usd(since: start)
+                let plan = claudePlan
+                let planUSD = plan.plan.monthlyUSD * Double(days) / 30
+                let saved = apiUSD - planUSD
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        statTile("API 計價約", value: Self.usd(apiUSD), detail: rangeName + "，若改用 API 付費")
+                        statTile("方案費用", value: Self.usd(planUSD),
+                                 detail: "\(plan.plan.title) $\(Int(plan.plan.monthlyUSD))／月" + (days == 30 ? "" : "，分攤 \(days) 天"))
+                        statTile(saved >= 0 ? "省下" : "多付", value: Self.usd(abs(saved)),
+                                 detail: planUSD > 0 && apiUSD > 0 ? "API 費用是方案的 \(Self.multiple(apiUSD / planUSD))" : "這段期間幾乎沒有使用",
+                                 tint: saved >= 0 ? PeluTheme.teal : PeluTheme.coral)
+                    }
+                    let bars = Self.costBars(cost.buckets, since: start, days: days)
+                    if bars.isEmpty {
+                        Text(rangeName + "沒有 Claude Code 用量").foregroundStyle(.secondary)
+                    } else {
+                        costChart(bars, planPerBar: plan.plan.monthlyUSD / (days == 1 ? 30 * 24 : 30), start: start, now: now)
+                    }
+                    HStack(alignment: .firstTextBaseline) {
+                        modelBreakdown(cost.usdByModel)
+                        Spacer()
+                        planPicker(plan)
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在讀取 Claude Code 紀錄…").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func costChart(_ bars: [ClaudeCostBucket], planPerBar: Double, start: Date, now: Date) -> some View {
+        Chart {
+            ForEach(bars) { bar in
+                BarMark(x: .value("時間", bar.hour, unit: days == 1 ? .hour : .day), y: .value("費用", bar.usd))
+                    .foregroundStyle(PeluTheme.amber.gradient)
+                    .cornerRadius(3)
+            }
+            RuleMark(y: .value("方案", planPerBar))
+                .foregroundStyle(PeluTheme.teal)
+                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                .annotation(position: .top, alignment: .trailing) {
+                    Text("方案每\(days == 1 ? "小時" : "天") \(Self.usd(planPerBar))")
+                        .font(.caption2)
+                        .foregroundStyle(PeluTheme.teal)
+                }
+        }
+        .chartXScale(domain: start...now)
+        .chartXAxis { timeAxis }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine()
+                AxisValueLabel { if let usd = value.as(Double.self) { Text("$\(Int(usd))") } }
+            }
+        }
+        .frame(height: 140)
+    }
+
+    private func modelBreakdown(_ usdByModel: [String: Double]) -> some View {
+        let parts = usdByModel.filter { $0.value >= 0.01 }.sorted { $0.value > $1.value }
+        return Text(parts.isEmpty ? "" : "近一個月各模型：" + parts.map { "\($0.key) \(Self.usd($0.value))" }.joined(separator: " · "))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private func planPicker(_ current: (plan: ClaudePlan, detected: Bool)) -> some View {
+        Menu {
+            Picker("方案", selection: $claudePlanRaw) {
+                Text("自動偵測" + (detectedClaudePlan.map { "（\($0.title)）" } ?? "")).tag("auto")
+                ForEach(ClaudePlan.allCases, id: \.rawValue) { plan in
+                    Text("\(plan.title)  $\(Int(plan.monthlyUSD))／月").tag(plan.rawValue)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Text("方案：\(current.plan.title)" + (claudePlanRaw == "auto" ? (current.detected ? "（自動）" : "（預設）") : ""))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .font(.caption)
+    }
+
+    /// Hourly buckets for 24 hours, daily ones otherwise.
+    static func costBars(_ buckets: [ClaudeCostBucket], since start: Date, days: Int, calendar: Calendar = .current) -> [ClaudeCostBucket] {
+        let recent = buckets.filter { $0.hour >= start }
+        guard days > 1 else { return recent }
+        var byDay: [Date: (usd: Double, tokens: Int)] = [:]
+        for bucket in recent {
+            let day = calendar.startOfDay(for: bucket.hour)
+            byDay[day, default: (0, 0)].usd += bucket.usd
+            byDay[day, default: (0, 0)].tokens += bucket.tokens
+        }
+        return byDay.map { ClaudeCostBucket(hour: $0.key, usd: $0.value.usd, tokens: $0.value.tokens) }.sorted { $0.hour < $1.hour }
+    }
+
+    static func usd(_ value: Double) -> String {
+        value >= 100 ? "$\(Int(value.rounded()))" : String(format: "$%.2f", value)
+    }
+
+    static func multiple(_ ratio: Double) -> String {
+        ratio >= 10 ? "\(Int(ratio.rounded())) 倍" : String(format: "%.1f 倍", ratio)
     }
 
     // MARK: - Provider detail

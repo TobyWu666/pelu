@@ -15,6 +15,8 @@ final class UsageMonitor: @unchecked Sendable {
     /// Claude Code's login has expired and its readings are stale: the panel
     /// offers「立即恢復」.
     private(set) var claudeNeedsLogin = false
+    /// API-equivalent cost of Claude Code's logged replies, for the analysis pane.
+    private(set) var claudeCost: ClaudeCostSummary?
     /// Main-thread mirror of the recovery run, for the guide window.
     private(set) var claudeRecoveryState = ClaudeCodeRecovery.State.idle
 
@@ -50,6 +52,9 @@ final class UsageMonitor: @unchecked Sendable {
         clientVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
     )
     private let codexReader = CodexJSONLReader()
+    private let claudeCostReader = ClaudeCostReader()
+    private let costQueue = DispatchQueue(label: "org.tobywu.pelu.claude-cost", qos: .utility)
+    private var costTimer: DispatchSourceTimer?
     /// Keep refreshes serial and coalesce bursts of file/provider updates.
     /// At most one pass runs and one followup waits; starts are at least 1s apart.
     private let refreshScheduler = CoalescingRefreshScheduler(
@@ -130,10 +135,12 @@ final class UsageMonitor: @unchecked Sendable {
         refresh()
         startWatching()
         startPeriodicRefresh()
+        startCostScans()
     }
 
     deinit {
         periodicTimer?.invalidate()
+        costTimer?.cancel()
         fileSource?.cancel()
         codexFileSources.values.forEach { $0.cancel() }
         codexDirectorySource?.cancel()
@@ -421,6 +428,20 @@ final class UsageMonitor: @unchecked Sendable {
         source.resume()
         codexDirectorySource = source
         watchedCodexDirectoryPath = directoryURL.path
+    }
+
+    /// Session logs only change while Claude Code runs; unchanged files are
+    /// skipped, so a scan every 10 minutes is cheap.
+    private func startCostScans() {
+        let timer = DispatchSource.makeTimerSource(queue: costQueue)
+        timer.schedule(deadline: .now() + 2, repeating: 600, leeway: .seconds(30))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            let summary = self.claudeCostReader.scan()
+            DispatchQueue.main.async { self.claudeCost = summary }
+        }
+        timer.resume()
+        costTimer = timer
     }
 
     private func startPeriodicRefresh() {

@@ -134,7 +134,8 @@ struct PeluMacSettingsView: View {
     @ViewBuilder
     private var detail: some View {
         if pane == .analysis {
-            PeluMacAnalysisView(snapshot: monitor.snapshot, history: monitor.history, historyError: monitor.historyError)
+            PeluMacAnalysisView(snapshot: monitor.snapshot, history: monitor.history, historyError: monitor.historyError,
+                                claudeCost: monitor.claudeCost, detectedClaudePlan: ClaudeUsageAPIClient.detectedPlan)
         } else {
             settingsForm
         }
