@@ -295,7 +295,7 @@ public struct PeluMacAnalysisView: View {
         let top = hourly.map(\.increase).max() ?? 0
         return Chart(hourly) { hour in
             BarMark(x: .value("時段", "\(hour.hour)"), y: .value("增加", hour.increase))
-                .foregroundStyle(hour.increase == top && top > 0 ? PeluTheme.teal : PeluTheme.teal.opacity(0.35))
+                .foregroundStyle(hour.increase == top && top > 0 ? Color.accentColor : Color.accentColor.opacity(0.35))
                 .cornerRadius(2)
         }
         .chartXScale(domain: (0..<24).map { "\($0)" })
@@ -388,7 +388,7 @@ public struct PeluMacAnalysisView: View {
                          detail: "\(planTitle) $\(Int(planMonthlyUSD))／月" + (days == 30 ? "" : "，分攤 \(days) 天"))
                 statTile(saved >= 0 ? "省下" : "多付", value: Self.usd(abs(saved)),
                          detail: planUSD > 0 && apiUSD > 0 ? "API 費用是方案的 \(Self.multiple(apiUSD / planUSD))" : "這段期間幾乎沒有使用",
-                         tint: saved >= 0 ? PeluTheme.teal : PeluTheme.coral)
+                         tint: saved >= 0 ? Color.accentColor : PeluTheme.coral)
             }
             if bars.isEmpty {
                 Text(emptyText).foregroundStyle(.secondary)
@@ -411,12 +411,12 @@ public struct PeluMacAnalysisView: View {
                     .cornerRadius(3)
             }
             RuleMark(y: .value("方案", planPerBar))
-                .foregroundStyle(PeluTheme.teal)
+                .foregroundStyle(Color.accentColor)
                 .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
                 .annotation(position: .top, alignment: .trailing) {
                     Text("方案每\(days == 1 ? "小時" : "天") \(Self.usd(planPerBar))")
                         .font(.caption2)
-                        .foregroundStyle(PeluTheme.teal)
+                        .foregroundStyle(Color.accentColor)
                 }
         }
         .chartXScale(domain: start...now)
@@ -527,8 +527,8 @@ public struct PeluMacAnalysisView: View {
         Group {
             if let usage, !usage.isEmpty {
                 let parts = [
-                    TokenPart(name: "一般輸入", count: usage.inputTokens - usage.cachedInputTokens, color: PeluTheme.teal),
-                    TokenPart(name: "快取輸入", count: usage.cachedInputTokens, color: PeluTheme.sky),
+                    TokenPart(name: "一般輸入", count: usage.inputTokens - usage.cachedInputTokens, color: Color.accentColor),
+                    TokenPart(name: "快取輸入", count: usage.cachedInputTokens, color: Color.primary.opacity(0.55)),
                     TokenPart(name: "輸出", count: usage.outputTokens, color: PeluTheme.amber),
                 ]
                 let total = max(1, parts.map(\.count).reduce(0, +))
@@ -588,7 +588,7 @@ public struct PeluMacAnalysisView: View {
                 }
                 Chart(shown) { day in
                     BarMark(x: .value("日期", day.date, unit: .day), y: .value("Token", day.tokens))
-                        .foregroundStyle(PeluTheme.teal.gradient)
+                        .foregroundStyle(Color.accentColor.gradient)
                         .cornerRadius(3)
                 }
                 .chartXScale(domain: firstDay...now)
@@ -654,7 +654,7 @@ public struct PeluMacAnalysisView: View {
 
     static func statusColor(_ percent: Double) -> Color {
         switch percent {
-        case ..<70: PeluTheme.teal
+        case ..<70: Color.accentColor
         case 70..<90: PeluTheme.amber
         default: PeluTheme.coral
         }
@@ -671,7 +671,7 @@ public struct PeluMacAnalysisView: View {
             percent: metric?.usedPercent,
             reset: metric?.resetDate,
             durationMins: metric?.resolvedPrimaryWindowDurationMins ?? 0,
-            color: PeluTheme.teal
+            color: Color.accentColor
         )
         guard provider.hasSecondaryWindow else { return [primary] }
         return [primary, AnalysisWindow(
@@ -680,7 +680,7 @@ public struct PeluMacAnalysisView: View {
             percent: metric?.weeklyPercent,
             reset: metric?.weeklyResetDate,
             durationMins: metric?.resolvedSecondaryWindowDurationMins ?? 0,
-            color: PeluTheme.sky
+            color: Color.primary.opacity(0.55)
         )]
     }
 }
@@ -747,7 +747,7 @@ private struct WindowCard: View {
         if projected <= 100 {
             let text = projected < 60 ? "很充裕，照這速度重置時約用到 \(Int(projected.rounded()))%"
                                       : "夠用，照這速度重置時約用到 \(Int(projected.rounded()))%"
-            return (text, "checkmark.circle.fill", projected < 85 ? PeluTheme.teal : PeluTheme.amber)
+            return (text, "checkmark.circle.fill", projected < 85 ? Color.accentColor : PeluTheme.amber)
         }
         // Time to reach 100% at the current average rate.
         let windowStart = reset.addingTimeInterval(-Double(window.durationMins) * 60)

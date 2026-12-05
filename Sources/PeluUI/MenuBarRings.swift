@@ -3,10 +3,10 @@ import AppKit
 import PeluCore
 import SwiftUI
 
-/// Menu bar glyph: one ring per provider. The outer ring is quota used
-/// (status colour), the inner ring is how far the window has run (sky, as in
-/// the panel), and the provider letter sits in the middle. Drawn lazily so
-/// `labelColor` follows the menu bar appearance.
+/// Menu bar glyph: one ring per provider. The outer ring is quota used (the
+/// system accent colour, amber / coral when it runs high), the inner ring is
+/// how far the window has run (soft white), and the provider letter sits in the
+/// middle. Drawn lazily so the accent and `labelColor` follow the system.
 public enum MenuBarRings {
     public struct Item: Equatable, Sendable {
         public let letter: String
@@ -28,12 +28,16 @@ public enum MenuBarRings {
     static let lineWidth: CGFloat = 2
     static let ringSpacing: CGFloat = 1
 
-    /// Panel sky on dark bars; a deeper blue on light bars, where the panel
-    /// tone washes out at this size.
+    /// Soft white on dark bars, so it sits behind the used ring; on a light
+    /// bar white would vanish, so it takes a soft label colour there.
     static let elapsedColor = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(PeluTheme.sky)
-            : NSColor(red: 34 / 255, green: 116 / 255, blue: 230 / 255, alpha: 1)
+            ? .white.withAlphaComponent(0.55)
+            : .black.withAlphaComponent(0.45)
+    }
+
+    static func usedColor(_ status: UsageStatus) -> NSColor {
+        status == .normal ? .controlAccentColor : NSColor(status.tintColor)
     }
 
     public static func image(items: [Item]) -> NSImage {
@@ -58,7 +62,7 @@ public enum MenuBarRings {
         ring(center: center, radius: outerRadius, fraction: 1, color: track)
         if let percent = item.percent, percent.isFinite {
             ring(center: center, radius: outerRadius,
-                 fraction: min(1, max(0, percent / 100)), color: NSColor(item.status.tintColor))
+                 fraction: min(1, max(0, percent / 100)), color: usedColor(item.status))
         }
 
         let innerRadius = outerRadius - lineWidth - ringSpacing

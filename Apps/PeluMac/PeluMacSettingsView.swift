@@ -617,10 +617,10 @@ private struct RingsStylePreview: View {
         ZStack {
             Circle().stroke(.quaternary, lineWidth: 5)
             Circle().trim(from: 0, to: used)
-                .stroke(PeluTheme.lime, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             Circle().trim(from: 0, to: elapsed)
-                .stroke(PeluTheme.sky, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(Color.primary.opacity(0.55), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(8)
         }
@@ -642,14 +642,14 @@ private struct BarsStylePreview: View {
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.quaternary)
-                    Capsule().fill(PeluTheme.lime).frame(width: proxy.size.width * used)
+                    Capsule().fill(Color.accentColor).frame(width: proxy.size.width * used)
                 }
             }
             .frame(height: 7)
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.quaternary)
-                    Capsule().fill(PeluTheme.sky).frame(width: proxy.size.width * elapsed)
+                    Capsule().fill(Color.primary.opacity(0.55)).frame(width: proxy.size.width * elapsed)
                 }
             }
             .frame(height: 3)
