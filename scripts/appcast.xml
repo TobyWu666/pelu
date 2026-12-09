@@ -14,6 +14,35 @@
     -->
 
     <item>
+      <title>Pelu 2.0.0</title>
+      <pubDate>Wed, 09 Dec 2026 05:09:01 +0000</pubDate>
+      <sparkle:version>17</sparkle:version>
+      <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+        <h3>新功能</h3>
+        <ul>
+          <li>用量分析：在設定視窗第一頁看額度趨勢、一天中哪些時段用得多，並預測會不會在重置前用完</li>
+          <li>費用估算：把 Claude Code 與 Codex 的 Token 用量換算成 API 價格，看訂閱幫你省了多少</li>
+          <li>重置卷：Codex 有免費重置卷時，面板直接顯示張數與到期日</li>
+          <li>一鍵設定：在「設定 → 一般」找出這台 Mac 上的 AI 工具並一次設定好</li>
+          <li>Claude Code 登入過期時改在背景恢復，需要你操作時才開引導視窗</li>
+          <li>全新引導與新功能介紹頁</li>
+        </ul>
+        <h3>改進</h3>
+        <ul>
+          <li>面板、用量分析與選單列圓圈改用系統強調色；選單列可在設定中切回經典配色</li>
+          <li>開啟設定時自動收起選單列面板</li>
+          <li>設定新增「開發者」頁</li>
+        </ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/TobyWu666/pelu-releases/releases/download/v2.0.0/PeluMac.dmg"
+        type="application/octet-stream"
+        sparkle:edSignature="COC1buVyFZ+yU5MM1SoIIfuUgkESOahxJrXGzp90tbYL8cK1SwPm0IwMwa6jUoRvD6NKxF5HNgi9jXvE0xkLAg==" length="4222511" />
+    </item>
+
+    <item>
       <title>Pelu 1.1.0</title>
       <pubDate>Sat, 05 Dec 2026 04:52:05 +0000</pubDate>
       <sparkle:version>16</sparkle:version>
