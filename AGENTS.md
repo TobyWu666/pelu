@@ -84,7 +84,7 @@ Bundle IDs        org.tobywu.pelu / org.tobywu.pelu.widget / org.tobywu.pelu.mac
 
 ## 6. 發版
 
-**目前線上**：PeluMac `2.0.0`（build 17，2026-12-09，用量分析、費用估算、重置卷、一鍵設定、新引導與新功能頁、系統強調色），下一版 build ≥ 18；iOS `1.2`（build 4，READY_FOR_SALE），下一版 build ≥ 5。iOS 走 Xcode Archive → App Store Connect。
+**目前線上**：PeluMac `2.0.1`（build 18，2026-12-12，修正 Codex 舊對話續用統計、減少重複同步、同步每日費用估算），下一版 build ≥ 19；iOS `1.2`（build 4，READY_FOR_SALE），下一版 build ≥ 5。iOS 走 Xcode Archive → App Store Connect。
 
 iOS 版號用命令列帶入（`MARKETING_VERSION=… CURRENT_PROJECT_VERSION=…`），pbxproj 不動。`xcodebuild archive` / `-exportArchive`（ExportOptions `method=app-store-connect`、`destination=upload`）都加 `-allowProvisioningUpdates`，但**不要帶 `-authenticationKey*`**：那把 API key 沒有 cloud-managed distribution certificate 權限，會匯出失敗；不帶就改用 Xcode 裡登入的帳號雲端簽章，可以直接上傳。build、archive 路徑放在 iCloud 外。
 

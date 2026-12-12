@@ -14,6 +14,26 @@
     -->
 
     <item>
+      <title>Pelu 2.0.1</title>
+      <pubDate>Sat, 12 Dec 2026 09:53:02 +0000</pubDate>
+      <sparkle:version>18</sparkle:version>
+      <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[
+        <h3>修正與改進</h3>
+        <ul>
+          <li>修正 Codex 舊對話續用時可能漏算 Token 的問題。即使對話建立已超過一週，重新使用後也會納入統計。</li>
+          <li>減少重複的 iCloud 同步。用量變動時立即上傳，沒有變動時約每 3 分鐘更新一次連線狀態。</li>
+          <li>Claude Code 和 Codex 的每日費用估算會依本機用量與模型單價加總，透過私人 iCloud 同步。iPhone 需搭配支援此功能的 Pelu 版本才能顯示新估算。</li>
+        </ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/TobyWu666/pelu-releases/releases/download/v2.0.1/PeluMac.dmg"
+        type="application/octet-stream"
+        sparkle:edSignature="SZ0j4EgVcs7rGyFnl3NTl9E0QNC3EkvmSlvghfTZPuese7Rqv7fOrBQdbH9QsCB3OjYv7OJssAblL2Rl0VV7BA==" length="4263244" />
+    </item>
+
+    <item>
       <title>Pelu 2.0.0</title>
       <pubDate>Wed, 09 Dec 2026 05:09:01 +0000</pubDate>
       <sparkle:version>17</sparkle:version>
