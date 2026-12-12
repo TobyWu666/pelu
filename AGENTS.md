@@ -129,7 +129,7 @@ spctl --assess --type install --verbose=4 dist/PeluMac.dmg
 codesign -d --entitlements - "${TMPDIR:-/tmp}/pelu-build-release/Build/Products/Release/PeluMac.app"   # 要看到 application-identifier 與 team-identifier
 ```
 
-手動 QA：從 DMG 開啟應提示移到 `/Applications`；登入時啟動實測；重置 onboarding 走完會自動關窗；裝上一版用「立即檢查更新」走完整 Sparkle 升級；Codex 有活動時 menu bar 顯示 official quota 且 log 無連續 CloudKit conflict。
+手動 QA：從 DMG 開啟應提示移到 `/Applications`；登入時啟動實測；重置 onboarding 走完會自動關窗；裝上一版用「立即檢查更新」走完整 Sparkle 升級；開自動下載時背景下載完成要跳出「立即重新啟動」提示（`PeluUpdater` 接 `willInstallUpdateOnQuit`，選單列 app 幾乎不結束，不提示的話更新會一直等著），按「稍後」後設定「一般」要出現重新啟動按鈕；Codex 有活動時 menu bar 顯示 official quota 且 log 無連續 CloudKit conflict。
 
 ## 7. 設計原則
 

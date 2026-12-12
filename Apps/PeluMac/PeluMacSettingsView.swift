@@ -245,6 +245,11 @@ struct PeluMacSettingsView: View {
                 get: { updater.automaticallyChecksForUpdates },
                 set: { updater.automaticallyChecksForUpdates = $0 }
             ))
+            if let readyVersion = updater.readyUpdateVersion {
+                LabeledContent("Pelu \(readyVersion) 已下載") {
+                    Button("重新啟動以更新") { updater.installAndRelaunch() }
+                }
+            }
             LabeledContent("目前版本") {
                 HStack(spacing: 12) {
                     Text(Self.appVersion).foregroundStyle(.secondary)
