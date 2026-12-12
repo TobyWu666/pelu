@@ -88,7 +88,26 @@ enum UsageSurfaceUpdater {
         bundleVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
     )
 
-    static func fetchFromCloud(updateLiveActivity: Bool) async throws -> AggregateSnapshot {
+    private static var inFlight: Task<AggregateSnapshot, Error>?
+    private static var wantsLiveActivity = false
+
+    static func fetchFromCloud(updateLiveActivity: Bool, afterDeletion: Bool = false) async throws -> AggregateSnapshot {
+        // Never reuse a read that started before a successful device deletion.
+        if afterDeletion, let inFlight { _ = await inFlight.result }
+        wantsLiveActivity = wantsLiveActivity || updateLiveActivity
+        if let inFlight { return try await inFlight.value }
+        let task = Task {
+            defer {
+                inFlight = nil
+                wantsLiveActivity = false
+            }
+            return try await performFetch()
+        }
+        inFlight = task
+        return try await task.value
+    }
+
+    private static func performFetch() async throws -> AggregateSnapshot {
         // Don't even try to fetch if iCloud isn't available — the caller can
         // surface a meaningful error to the onboarding / dashboard UI.
         let accountStatus = await CloudKitAccountChecker().status()
@@ -107,14 +126,6 @@ enum UsageSurfaceUpdater {
         WidgetCenter.shared.reloadAllTimelines()
         NotificationCenter.default.post(name: .peluUsageDidUpdate, object: nil)
 
-        if updateLiveActivity {
-            if let display = aggregate.displaySnapshot(at: now) {
-                LiveActivityManager.shared.update(with: display)
-            } else {
-                LiveActivityManager.shared.end()
-            }
-        }
-
         // Low-quota: fire when the primary-window usage crosses 90%.
         // Pass an empty aggregate when there's no prior data so the notifier
         // still has a chance to alert on a first-launch already-above-90 case.
@@ -125,6 +136,16 @@ enum UsageSurfaceUpdater {
         // Reset: schedule reminders from the same composite shown on the
         // dashboard so several Macs cannot each generate a duplicate alert.
         await LocalUsageNotifier.scheduleResetReminders(for: aggregate)
+
+        // Check after the last suspension so a dashboard or push that
+        // joined a history refresh also gets its Live Activity update.
+        if wantsLiveActivity && UserDefaults.standard.bool(forKey: "pelu.liveActivityEnabled") {
+            if let display = aggregate.displaySnapshot(at: now) {
+                LiveActivityManager.shared.update(with: display)
+            } else {
+                LiveActivityManager.shared.end()
+            }
+        }
 
         return aggregate
     }
@@ -203,7 +224,7 @@ enum LocalUsageNotifier {
             let sharedCycle = metric.provider == .cursor && metric.sharesResetDate
             await scheduleReset(
                 provider: metric.provider,
-                slot: "primary",
+                slot: .primary,
                 label: sharedCycle ? "本期" : metric.windowTitle(secondary: false),
                 resetDate: metric.resetDate,
                 durationMins: metric.resolvedPrimaryWindowDurationMins,
@@ -215,7 +236,7 @@ enum LocalUsageNotifier {
             guard !sharedCycle else { continue }
             await scheduleReset(
                 provider: metric.provider,
-                slot: "secondary",
+                slot: .secondary,
                 label: metric.windowTitle(secondary: true),
                 resetDate: metric.weeklyResetDate,
                 durationMins: metric.resolvedSecondaryWindowDurationMins,
@@ -229,7 +250,7 @@ enum LocalUsageNotifier {
 
     private static func scheduleReset(
         provider: ProviderKind,
-        slot: String,
+        slot: ResetReminderID.Slot,
         label: String,
         resetDate: Date?,
         durationMins: Int,
@@ -242,9 +263,8 @@ enum LocalUsageNotifier {
         let isWeekly = durationMins >= 7 * 24 * 60
         guard isWeekly ? weeklyEnabled : shortTermEnabled else { return }
 
-        let prefix = isWeekly ? "weeklyreset" : "reset"
         let request = UNNotificationRequest(
-            identifier: "\(prefix)-\(provider.rawValue)-\(slot)",
+            identifier: ResetReminderID.make(provider: provider, slot: slot, weekly: isWeekly),
             content: notificationContent(
                 title: "\(label)額度已重置",
                 body: "\(provider.displayName) \(label)用量已重置，可以繼續用了。"
@@ -275,15 +295,7 @@ enum LocalUsageNotifier {
     static func cancelLegacyPerMacResetReminders() async {
         let center = UNUserNotificationCenter.current()
         let requests = await center.pendingNotificationRequests()
-        let validDisplayIDs = Set(
-            ProviderKind.allCases.flatMap { provider in
-                ["reset-\(provider.rawValue)", "weeklyreset-\(provider.rawValue)"]
-            }
-        )
-        let identifiers = requests.map(\.identifier).filter {
-            ($0.hasPrefix("reset-") || $0.hasPrefix("weeklyreset-"))
-                && !validDisplayIDs.contains($0)
-        }
+        let identifiers = requests.map(\.identifier).filter(ResetReminderID.isLegacyPerMac)
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 

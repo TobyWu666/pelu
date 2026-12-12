@@ -29,6 +29,9 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
     /// Context window fill for the current session (Claude Code only).
     public let contextWindowPercent: Double?
     public let costTodayUSD: Decimal?
+    /// Model-priced local logs for the snapshot's calendar day. Older writers
+    /// only sent session totals. Never subtract yesterday from this value.
+    public private(set) var dailyCostUSD: Decimal?
     /// Reset time for the primary window.
     public let resetDate: Date?
     /// Reset time for the secondary window (legacy property name).
@@ -43,7 +46,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
     /// (not snapshot-wide) because Codex RPC and Claude statusLine fire
     /// independently — one can be 30s fresh while the other is 2h cold.
     /// Optional for backward compat with pre-1.1 payloads.
-    public let measuredAt: Date?
+    public private(set) var measuredAt: Date?
     /// Token totals from Codex JSONL (sum across all active sessions).
     /// Only populated for `.codex`; iOS uses `CodexPricing.estimateUSD` to
     /// derive an API-equivalent spend for the history chart. nil for
@@ -69,6 +72,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
         secondaryWindowDurationMins: Int? = nil,
         contextWindowPercent: Double? = nil,
         costTodayUSD: Decimal? = nil,
+        dailyCostUSD: Decimal? = nil,
         resetDate: Date? = nil,
         weeklyResetDate: Date? = nil,
         status: UsageStatus? = nil,
@@ -85,6 +89,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
         self.secondaryWindowDurationMins = secondaryWindowDurationMins
         self.contextWindowPercent = contextWindowPercent
         self.costTodayUSD = costTodayUSD
+        self.dailyCostUSD = dailyCostUSD
         self.resetDate = resetDate
         self.weeklyResetDate = weeklyResetDate
         self.status = status ?? UsageStatus.from(percent: usedPercent)
@@ -93,6 +98,30 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
         self.measuredAt = measuredAt
         self.tokenUsage = tokenUsage
         self.resetCredits = resetCredits
+    }
+
+    /// Only the daily total leaves the Mac. A scan from yesterday cannot
+    /// supply today's amount, even if the machine slept through midnight.
+    public func withDailyCost(from buckets: [ClaudeCostBucket], scannedAt: Date,
+                              at date: Date, calendar: Calendar = .current) -> UsageMetric {
+        var copy = self
+        let day = calendar.dateInterval(of: .day, for: date)
+        if let day, calendar.isDate(scannedAt, inSameDayAs: date) {
+            let usd = buckets.lazy.filter { $0.hour >= day.start && $0.hour < day.end }
+                .reduce(0.0) { $0 + $1.usd }
+            copy.dailyCostUSD = Decimal(usd)
+        } else {
+            copy.dailyCostUSD = 0
+        }
+        return copy
+    }
+
+    /// Timestamps alone can wait for the next heartbeat. Retain the
+    /// difference between a placeholder and the first real measurement.
+    func hasSameCloudReading(as other: UsageMetric) -> Bool {
+        var copy = self
+        if measuredAt != nil && other.measuredAt != nil { copy.measuredAt = other.measuredAt }
+        return copy == other
     }
 
     /// Values received from CloudKit can legitimately outlive their quota
@@ -117,6 +146,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             secondaryWindowDurationMins: secondaryWindowDurationMins,
             contextWindowPercent: contextWindowPercent,
             costTodayUSD: costTodayUSD,
+            dailyCostUSD: dailyCostUSD,
             resetDate: resetDate,
             weeklyResetDate: weeklyResetDate,
             status: status,
@@ -140,6 +170,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             secondaryWindowDurationMins: secondaryWindowDurationMins,
             contextWindowPercent: contextWindowPercent,
             costTodayUSD: costTodayUSD,
+            dailyCostUSD: dailyCostUSD,
             resetDate: resetDate,
             weeklyResetDate: weeklyResetDate,
             status: status,
@@ -160,6 +191,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             secondaryWindowDurationMins: secondaryWindowDurationMins,
             contextWindowPercent: contextWindowPercent,
             costTodayUSD: costTodayUSD,
+            dailyCostUSD: dailyCostUSD,
             resetDate: resetDate,
             weeklyResetDate: weeklyResetDate,
             status: status,
@@ -180,6 +212,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             secondaryWindowDurationMins: secondaryWindowDurationMins,
             contextWindowPercent: contextWindowPercent,
             costTodayUSD: costTodayUSD,
+            dailyCostUSD: dailyCostUSD,
             resetDate: resetDate,
             weeklyResetDate: weeklyResetDate,
             status: status,

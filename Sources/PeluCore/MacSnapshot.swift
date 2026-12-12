@@ -14,6 +14,17 @@ public struct MacSnapshot: Codable, Equatable, Sendable, Identifiable {
         self.label = label
         self.snapshot = snapshot
     }
+
+    /// Compare only with a successful save. The three-minute heartbeat leaves
+    /// room for timer jitter before iOS considers a Mac offline at five minutes.
+    public func shouldUpload(after saved: MacSnapshot?) -> Bool {
+        guard let saved, saved.macId == macId, saved.label == label else { return true }
+        let age = snapshot.generatedAt.timeIntervalSince(saved.snapshot.generatedAt)
+        guard (0..<180).contains(age),
+              Calendar.current.isDate(snapshot.generatedAt, inSameDayAs: saved.snapshot.generatedAt)
+        else { return true }
+        return !snapshot.metrics.elementsEqual(saved.snapshot.metrics) { $0.hasSameCloudReading(as: $1) }
+    }
 }
 
 /// What the iPhone aggregates after fetching all `MacSnapshot` records from

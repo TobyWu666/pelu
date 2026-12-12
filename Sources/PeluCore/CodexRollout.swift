@@ -9,6 +9,20 @@ public enum CodexRollout {
         url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl.zst")
     }
 
+    static func rolloutFiles(under root: URL, modifiedSince since: Date) -> [URL] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+        var result: [URL] = []
+        for case let url as URL in enumerator where isRolloutFile(url) {
+            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+            guard values?.isRegularFile == true, (values?.contentModificationDate ?? .distantPast) >= since else { continue }
+            result.append(url)
+        }
+        return result
+    }
+
     static func isCompressed(_ url: URL) -> Bool { url.pathExtension == "zst" }
 
     /// Streams complete lines (without the newline) to `body`, reading 64 KiB

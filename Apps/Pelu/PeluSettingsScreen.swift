@@ -230,7 +230,7 @@ struct PeluSettingsScreen: View {
             // 立刻從清單拿掉；下次背景 fetch 還會以 CloudKit 為準。
             devices.removeAll { $0.macId == mac.macId }
             // 也讓 dashboard / widget 重新讀一次最新的 aggregate。
-            _ = try? await UsageSurfaceUpdater.fetchFromCloud(updateLiveActivity: false)
+            _ = try? await UsageSurfaceUpdater.fetchFromCloud(updateLiveActivity: false, afterDeletion: true)
             deviceErrorMessage = nil
         } catch {
             deviceErrorMessage = "刪除「\(mac.label)」失敗，請稍後再試。"

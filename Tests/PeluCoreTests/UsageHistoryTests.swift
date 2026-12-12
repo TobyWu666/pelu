@@ -67,3 +67,50 @@ import Testing
     let oldest = history.entries[29].date
     #expect(newest > oldest)
 }
+
+private func historyMac(_ id: String, at date: Date, metrics: [UsageMetric]) -> MacSnapshot {
+    MacSnapshot(macId: id, label: id, snapshot: UsageSnapshot(generatedAt: date, source: .cloud, metrics: metrics))
+}
+
+@Test func unchangedCountersNeverBillYesterdayAgain() {
+    let today = Calendar.current.startOfDay(for: Date())
+    let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+    let costs = [
+        UsageMetric(provider: .claudeCode, usedPercent: 65, costTodayUSD: 5),
+        UsageMetric(provider: .codex, usedPercent: 45,
+                    tokenUsage: CodexTokenUsage(inputTokens: 0, cachedInputTokens: 0, outputTokens: 100_000))
+    ]
+    var history = UsageHistory()
+    for date in [yesterday, today] {
+        history.recordSnapshot(AggregateSnapshot(macs: [historyMac("a", at: date, metrics: costs)]), now: date)
+    }
+    let totals = history.dailyTotals(now: today)
+    #expect(totals.map(\.claudeUSD) == [5, 0])
+    #expect(totals.map(\.codexUSD) == [1, 0])
+}
+
+@Test func dailyEstimatesOverrideSessionTotalsAndSurviveCoding() throws {
+    let today = Calendar.current.startOfDay(for: Date())
+    let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+    let buckets = [ClaudeCostBucket(hour: yesterday, usd: 12, tokens: 100),
+                   ClaudeCostBucket(hour: today, usd: 3.5, tokens: 40)]
+    let cost = UsageMetric(provider: .claudeCode, usedPercent: 42, costTodayUSD: 55)
+        .withDailyCost(from: buckets, scannedAt: today, at: today)
+    let codex = UsageMetric(provider: .codex, usedPercent: 35)
+        .withDailyCost(from: buckets, scannedAt: today, at: today)
+    #expect(cost.withDailyCost(from: buckets, scannedAt: yesterday, at: today).dailyCostUSD == 0)
+    var history = UsageHistory()
+    history.recordSnapshot(AggregateSnapshot(macs: [
+        historyMac("a", at: yesterday, metrics: [UsageMetric(provider: .claudeCode, usedPercent: 10, costTodayUSD: 5)]),
+        historyMac("b", at: yesterday, metrics: [UsageMetric(provider: .claudeCode, usedPercent: 30, costTodayUSD: 9)])
+    ]), now: yesterday)
+    history.recordSnapshot(AggregateSnapshot(macs: [
+        historyMac("a", at: today, metrics: [cost, codex]),
+        historyMac("b", at: today, metrics: [UsageMetric(provider: .claudeCode, usedPercent: 5, costTodayUSD: 2)]),
+        historyMac("offline", at: yesterday, metrics: [cost])
+    ]), now: today)
+    let data = try JSONEncoder.peluAPI.encode(history)
+    let totals = try JSONDecoder.peluAPI.decode(UsageHistory.self, from: data).dailyTotals(now: today)
+    #expect(totals.map(\.claudeUSD) == [14, 5.5])
+    #expect(totals.map(\.codexUSD) == [0, 3.5])
+}

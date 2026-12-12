@@ -461,6 +461,7 @@ final class UsageMonitor: @unchecked Sendable {
             DispatchQueue.main.async {
                 self.claudeCost = summary
                 self.codexCost = codexSummary
+                self.refresh()
             }
         }
         timer.resume()
@@ -487,6 +488,7 @@ final class UsageMonitor: @unchecked Sendable {
 private actor CloudSnapshotUploader {
     private let syncer: CloudKitSyncer
     private var pending: MacSnapshot?
+    private var lastSaved: MacSnapshot?
     private var isUploading = false
 
     init(bundleVersion: String) {
@@ -501,8 +503,10 @@ private actor CloudSnapshotUploader {
 
         while let next = pending {
             pending = nil
+            guard next.shouldUpload(after: lastSaved) else { continue }
             do {
                 try await syncer.save(next)
+                lastSaved = next
             } catch {
                 print("Pelu CloudKit save failed: \(error)")
             }
@@ -619,7 +623,16 @@ struct PeluMacApp: App {
             id: snapshot.id,
             generatedAt: snapshot.generatedAt,
             source: snapshot.source,
-            metrics: snapshot.metrics.filter { $0.provider == .claudeCode || $0.measuredAt != nil }
+            metrics: snapshot.metrics.compactMap { metric -> UsageMetric? in
+                guard metric.provider == .claudeCode || metric.measuredAt != nil else { return nil }
+                if metric.provider == .claudeCode, let cost = monitor.claudeCost {
+                    return metric.withDailyCost(from: cost.buckets, scannedAt: cost.scannedAt, at: snapshot.generatedAt)
+                }
+                if metric.provider == .codex, let cost = monitor.codexCost {
+                    return metric.withDailyCost(from: cost.buckets, scannedAt: cost.scannedAt, at: snapshot.generatedAt)
+                }
+                return metric
+            }
         )
         let mac = MacSnapshot(
             macId: MacIdentity.macId(),

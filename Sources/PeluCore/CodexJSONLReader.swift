@@ -33,6 +33,8 @@ public final class CodexJSONLReader {
     private let now: () -> Date
     private let limits: Limits
     private var cache: [String: CachedFile] = [:]
+    private var discoveredSessions: [URL] = []
+    private var lastDiscovery: (date: Date, hours: Double)?
     private(set) var lastReadStatistics = ReadStatistics()
     var cachedFileCount: Int { cache.count }
 
@@ -56,7 +58,7 @@ public final class CodexJSONLReader {
     public func readSnapshot(withinHours: Double = 24) -> CodexJSONLSnapshot {
         lastReadStatistics = ReadStatistics()
         let date = now()
-        let files = candidateFiles(at: date)
+        let files = candidateFiles(at: date, withinHours: withinHours)
         // Keep a bounded cache of the newest files, without capping the sum.
         let retainedPaths = Set(files.prefix(limits.maximumCachedFiles).map { $0.url.path })
         cache = cache.filter { retainedPaths.contains($0.key) }
@@ -184,24 +186,36 @@ public final class CodexJSONLReader {
         var boundaryChecksum: UInt64?
     }
 
-    private func candidateFiles(at date: Date) -> [Candidate] {
-        let calendar = Calendar.current
-        let earliest = calendar.date(byAdding: .day, value: -8, to: date) ?? date
-        var files: [Candidate] = []
-        for offset in 0..<8 {
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: date) else { continue }
-            let directory = currentSessionsDirectory(now: day)
-            let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-            for url in urls where CodexRollout.isRolloutFile(url) {
-                if let stamp = FileStamp.read(at: url) { files.append(Candidate(url: url, stamp: stamp)) }
-            }
+    private func candidateFiles(at date: Date, withinHours: Double) -> [Candidate] {
+        let hours = max(8 * 24, withinHours)
+        let earliest = date.addingTimeInterval(-hours * 3600)
+        let today = currentSessionsDirectory(now: date)
+        // The directory records when a thread started, not when it last ran.
+        // Discover resumed threads on the minute poll, never walk the entire
+        // tree for every write event. Re-stat known files on every pass.
+        let needsDiscovery = lastDiscovery.map { last in
+            last.hours != hours || !(0..<60).contains(date.timeIntervalSince(last.date))
+                || !Calendar.current.isDate(last.date, inSameDayAs: date)
+        } ?? true
+        if needsDiscovery {
+            // Directory enumeration can canonicalize aliases such as /var
+            // to /private/var. Exclude today's folder using the same path.
+            let todaySuffix = today.pathComponents.suffix(4) // sessions/YYYY/MM/DD
+            discoveredSessions = CodexRollout.rolloutFiles(
+                under: codexDir.appendingPathComponent("sessions"), modifiedSince: earliest
+            ).filter { $0.pathComponents.dropLast().suffix(4) != todaySuffix }
+            lastDiscovery = (date, hours)
         }
-        let archived = codexDir.appendingPathComponent("archived_sessions")
-        let urls = (try? FileManager.default.contentsOfDirectory(at: archived, includingPropertiesForKeys: nil)) ?? []
-        for url in urls where CodexRollout.isRolloutFile(url) {
+        var files: [Candidate] = []
+        func add(_ url: URL) {
             if let stamp = FileStamp.read(at: url), stamp.modifiedAt >= earliest {
                 files.append(Candidate(url: url, stamp: stamp))
             }
+        }
+        for url in discoveredSessions { add(url) }
+        for directory in [today, codexDir.appendingPathComponent("archived_sessions")] {
+            let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+            for url in urls where CodexRollout.isRolloutFile(url) { add(url) }
         }
         return files.sorted {
             if $0.stamp.modifiedAt != $1.stamp.modifiedAt { return $0.stamp.modifiedAt > $1.stamp.modifiedAt }

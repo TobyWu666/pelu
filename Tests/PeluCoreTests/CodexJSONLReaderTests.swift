@@ -156,6 +156,30 @@ final class CodexJSONLReaderTests: XCTestCase {
         }
     }
 
+    func testResumedOldThreadIsDiscoveredOnPollAndThenFollowedOnWrites() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let reader = fixture.reader()
+        let now = fixture.now
+        fixture.now = now.addingTimeInterval(-10 * 86400)
+        let url = try fixture.write(try fixture.event(input: 100))
+        fixture.now = now
+        XCTAssertNil(reader.readSnapshot().tokenUsage)
+        fixture.now = now.addingTimeInterval(60)
+        try fixture.append(try fixture.event(input: 1234, rateLimits: ["primary": ["used_percent": 65]]), to: url)
+        let resumed = reader.readSnapshot()
+        XCTAssertEqual(resumed.tokenUsage?.inputTokens, 1234)
+        XCTAssertEqual(resumed.metric.usedPercent, 65)
+        XCTAssertEqual(resumed.watchedFileURLs.map { $0.resolvingSymlinksInPath().path }, [url.resolvingSymlinksInPath().path])
+        fixture.now = fixture.now.addingTimeInterval(1)
+        let tail = try fixture.event(input: 2345)
+        try fixture.append(tail, to: url)
+        XCTAssertEqual(reader.readSnapshot().tokenUsage?.inputTokens, 2345)
+        XCTAssertEqual(reader.lastReadStatistics.bytesRead, tail.count)
+        try FileManager.default.removeItem(at: url)
+        XCTAssertNil(reader.readSnapshot().tokenUsage)
+    }
+
     func testRecentQuotaOutsideActiveWindowDoesNotContributeTokens() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }

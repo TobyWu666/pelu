@@ -17,7 +17,8 @@ struct PeluProvider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (PeluEntry) -> Void) {
         let now = Date()
-        completion(PeluEntry(date: now, snapshot: cachedSnapshot(at: now)))
+        let snapshot = context.isPreview ? UsageSnapshot.demo(now: now) : cachedSnapshot(at: now, aggregate: cachedAggregate())
+        completion(PeluEntry(date: now, snapshot: snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PeluEntry>) -> Void) {
@@ -51,14 +52,14 @@ struct PeluProvider: TimelineProvider {
         return try? store.loadLatestAggregate()
     }
 
-    private func cachedSnapshot(at now: Date, aggregate: AggregateSnapshot? = nil) -> UsageSnapshot {
+    private func cachedSnapshot(at now: Date, aggregate: AggregateSnapshot?) -> UsageSnapshot {
         // Widget mirrors dashboard composition via displaySnapshot: Claude is
         // conservative (highest usage), Codex uses the newest account quota.
-        if let aggregate = aggregate ?? cachedAggregate(),
+        if let aggregate,
            let display = aggregate.displaySnapshot(at: now) {
             return display
         }
-        return .demo(now: now)
+        return UsageSnapshot(generatedAt: now, source: .cache, metrics: [])
     }
 }
 
@@ -302,11 +303,21 @@ struct PeluWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        switch family {
-        case .systemMedium:
-            MediumWidgetView(snapshot: entry.snapshot)
-        default:
-            SmallWidgetView(snapshot: entry.snapshot)
+        if entry.snapshot.metrics.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "icloud")
+                    .font(.title2)
+                Text("等待 Mac 同步")
+                    .font(.caption.weight(.medium))
+            }
+            .foregroundStyle(.secondary)
+        } else {
+            switch family {
+            case .systemMedium:
+                MediumWidgetView(snapshot: entry.snapshot)
+            default:
+                SmallWidgetView(snapshot: entry.snapshot)
+            }
         }
     }
 }

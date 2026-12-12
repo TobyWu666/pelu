@@ -199,7 +199,7 @@ public final class CodexCostReader: @unchecked Sendable {
         var requests: [String: Request] = [:]
         lock.withLock {
             var kept: [String: FileEntry] = [:]
-            for url in roots.flatMap({ Self.rolloutFiles(under: $0, modifiedSince: since) }) {
+            for url in roots.flatMap({ CodexRollout.rolloutFiles(under: $0, modifiedSince: since) }) {
                 guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
                       let modified = values.contentModificationDate, let size = values.fileSize else { continue }
                 let entry: FileEntry
@@ -235,20 +235,6 @@ public final class CodexCostReader: @unchecked Sendable {
             unpricedTokens: unpriced,
             scannedAt: now
         )
-    }
-
-    static func rolloutFiles(under root: URL, modifiedSince since: Date) -> [URL] {
-        guard let enumerator = FileManager.default.enumerator(
-            at: root, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return [] }
-        var result: [URL] = []
-        for case let url as URL in enumerator where CodexRollout.isRolloutFile(url) {
-            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
-            guard values?.isRegularFile == true, (values?.contentModificationDate ?? .distantPast) >= since else { continue }
-            result.append(url)
-        }
-        return result
     }
 
     static func read(_ url: URL) -> [String: Request] {

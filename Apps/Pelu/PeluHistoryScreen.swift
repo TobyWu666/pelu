@@ -8,7 +8,7 @@ import SwiftUI
 struct PeluHistoryScreen: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
-    @State private var history = UsageHistory()
+    @State private var dailyTotals: [UsageHistory.DailyTotal] = []
     @State private var isLoading = true
 
     var body: some View {
@@ -58,121 +58,10 @@ struct PeluHistoryScreen: View {
 
     private func reloadLocal() {
         guard let store = UsageHistoryStore() else { return }
-        history = (try? store.load()) ?? UsageHistory()
+        dailyTotals = (try? store.load().dailyTotals()) ?? []
     }
 
     // MARK: - Derived data
-
-    private struct DailyTotal: Identifiable {
-        let date: Date
-        let claudeUSD: Decimal
-        let codexUSD: Decimal
-        var id: Date { date }
-        var totalUSD: Decimal { claudeUSD + codexUSD }
-    }
-
-    /// Per-day cost expressed as the *delta* from the previous recorded day,
-    /// per (Mac × provider). Claude Code's `cost.total_cost_usd` is session-
-    /// cumulative — a session that started yesterday still reports yesterday's
-    /// spending in today's snapshot, so summing the raw value double-counts.
-    /// Computing the day-over-day delta strips that out.
-    ///
-    /// Codex 走相同邏輯，但「累積值」是把 `tokenUsage` 丟進
-    /// `CodexPricing.estimateUSD` 算出來的等值美金 — RPC 不給 token 數，
-    /// 所以這條路徑只有 PeluMac v1.0.7+ 寫入的 snapshot 才會有 Codex 花費。
-    ///
-    /// 多 Mac 註記：dashboard / widget / Live Activity 走 displaySnapshot
-    /// （per-provider 取最高），歷史頁刻意走完整 aggregate.macs，因為花費
-    /// 是真實金額、跨 Mac 應該加總，不能因為「首頁只顯示最高那台」而漏記
-    /// 其他 Mac 的開銷。刪除某台 Mac 後當天 entry 會在下次 fetch 被覆寫
-    /// 成不含該 Mac 的版本，過去的 entry 不動（歷史是過去事實）。
-    ///
-    /// When the cost number *drops* between recorded days (a new session
-    /// started), we treat the current day's full value as that day's spend.
-    /// We can't recover any earlier sessions that finished within the same
-    /// day — that nuance is gone by the time we snapshot.
-    private var dailyTotals: [DailyTotal] {
-        let sorted = history.entries.sorted { $0.date < $1.date }
-        var prevByKey: [String: Decimal] = [:]
-        var result: [DailyTotal] = []
-        let today = Calendar.current.startOfDay(for: Date())
-
-        for entry in sorted {
-            var claudeDay: Decimal = 0
-            var codexDay: Decimal = 0
-            var observed: Set<ProviderKind> = []
-            for mac in entry.macs {
-                for metric in mac.snapshot.metrics {
-                    guard let cur = cumulativeUSD(for: metric) else { continue }
-                    observed.insert(metric.provider)
-                    let key = "\(mac.macId)|\(metric.provider.rawValue)"
-                    let prev = prevByKey[key] ?? 0
-                    // Cost decreased → session reset → today's value is the
-                    // new session's running total. Cost grew → delta is the
-                    // additional spend since last record. Equal → either no
-                    // new work or stale data; the per-day fallback below
-                    // catches the "today" case where we'd rather show the
-                    // running cumulative than a misleading $0.
-                    let delta: Decimal = cur < prev ? cur : (cur - prev)
-                    switch metric.provider {
-                    case .claudeCode: claudeDay += delta
-                    case .codex:      codexDay += delta
-                    case .cursor, .grokBot: break
-                    }
-                    prevByKey[key] = cur
-                }
-            }
-
-            let isToday = Calendar.current.isDate(entry.date, inSameDayAs: today)
-
-            // Fallback for today: when the delta math collapses to 0 but the
-            // current snapshot still has a positive cumulative, show that.
-            // Better to display the active session's running cost than to
-            // pretend today had no spend. Applied per-provider so a fresh
-            // Codex session doesn't get shadowed by a stable Claude line.
-            if isToday {
-                if claudeDay == 0 && observed.contains(.claudeCode) {
-                    claudeDay = entry.macs.reduce(Decimal(0)) { acc, mac in
-                        acc + mac.snapshot.metrics
-                            .filter { $0.provider == .claudeCode }
-                            .reduce(Decimal(0)) { inner, m in inner + (m.costTodayUSD ?? 0) }
-                    }
-                }
-                if codexDay == 0 && observed.contains(.codex) {
-                    codexDay = entry.macs.reduce(Decimal(0)) { acc, mac in
-                        acc + mac.snapshot.metrics
-                            .filter { $0.provider == .codex }
-                            .reduce(Decimal(0)) { inner, m in
-                                inner + (m.tokenUsage.map(CodexPricing.estimateUSD(for:)) ?? 0)
-                            }
-                    }
-                }
-            }
-
-            // Keep today on the chart even when it sums to 0 so the bar
-            // doesn't silently disappear — users read missing bars as "Pelu
-            // is broken" instead of "no spend yet".
-            if (claudeDay + codexDay) > 0 || isToday {
-                result.append(DailyTotal(date: entry.date, claudeUSD: claudeDay, codexUSD: codexDay))
-            }
-        }
-        return result
-    }
-
-    /// Unified running-cumulative USD for the delta math. Claude reads
-    /// directly from `cost.total_cost_usd`; Codex derives from
-    /// `tokenUsage` (sum across active sessions) via `CodexPricing`.
-    private func cumulativeUSD(for metric: UsageMetric) -> Decimal? {
-        switch metric.provider {
-        case .claudeCode:
-            return metric.costTodayUSD
-        case .codex:
-            guard let tokens = metric.tokenUsage else { return nil }
-            return CodexPricing.estimateUSD(for: tokens)
-        case .cursor, .grokBot:
-            return nil
-        }
-    }
 
     private var totalClaude: Decimal { dailyTotals.reduce(Decimal(0)) { $0 + $1.claudeUSD } }
     private var totalCodex: Decimal { dailyTotals.reduce(Decimal(0)) { $0 + $1.codexUSD } }
@@ -351,7 +240,7 @@ struct PeluHistoryScreen: View {
 
     private var footerNote: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Claude 讀官方 `cost.total_cost_usd`；Codex 以 gpt-5-codex API 定價估算（input $1.25/M、cached $0.125/M、output $10/M，含 reasoning）。")
+            Text("新版 PeluMac 依當天的本機紀錄與模型 API 單價估算，每 10 分鐘更新。未定價的模型不計入。舊版紀錄則以兩次同步的累計差額估算。")
             Text("Plus / Pro / Team 訂閱月費固定，數字僅反映實際消耗的運算量。")
         }
         .font(.caption)

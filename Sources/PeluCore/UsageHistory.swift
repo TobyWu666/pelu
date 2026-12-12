@@ -63,3 +63,50 @@ public struct UsageHistory: Codable, Equatable, Sendable {
         }
     }
 }
+
+public extension UsageHistory {
+    struct DailyTotal: Identifiable, Equatable, Sendable {
+        public let date: Date
+        public var claudeUSD: Decimal = 0
+        public var codexUSD: Decimal = 0
+        public var id: Date { date }
+        public var totalUSD: Decimal { claudeUSD + codexUSD }
+    }
+
+    /// Sum per Mac, never the dashboard's single winning quota. Keep tracking
+    /// legacy counters even on days with model-priced totals so a later
+    /// legacy snapshot doesn't charge the intervening days again.
+    func dailyTotals(now: Date = Date(), calendar: Calendar = .current) -> [DailyTotal] {
+        var previous: [String: [ProviderKind: Decimal]] = [:]
+        var totals: [DailyTotal] = []
+        for entry in entries.sorted(by: { $0.date < $1.date }) {
+            var day = DailyTotal(date: entry.date)
+            for mac in entry.macs {
+                let sameDay = calendar.isDate(mac.snapshot.generatedAt, inSameDayAs: entry.date)
+                for metric in mac.snapshot.metrics {
+                    let cumulative: Decimal?
+                    switch metric.provider {
+                    case .claudeCode: cumulative = metric.costTodayUSD
+                    case .codex: cumulative = metric.tokenUsage.map(CodexPricing.estimateUSD(for:))
+                    case .cursor, .grokBot: continue
+                    }
+                    var delta: Decimal = 0
+                    if let cumulative {
+                        let prior = previous[mac.macId]?[metric.provider] ?? 0
+                        previous[mac.macId, default: [:]][metric.provider] = cumulative
+                        // A smaller counter means the session restarted.
+                        delta = cumulative < prior ? cumulative : cumulative - prior
+                    }
+                    guard sameDay else { continue }
+                    let amount = metric.dailyCostUSD ?? delta
+                    if metric.provider == .claudeCode { day.claudeUSD += amount }
+                    else { day.codexUSD += amount }
+                }
+            }
+            if day.totalUSD > 0 || calendar.isDate(entry.date, inSameDayAs: now) {
+                totals.append(day)
+            }
+        }
+        return totals
+    }
+}
