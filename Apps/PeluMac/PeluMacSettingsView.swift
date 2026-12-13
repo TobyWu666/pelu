@@ -313,6 +313,7 @@ struct PeluMacSettingsView: View {
             ProviderToggleRow(provider: .codex, detail: "X", isOn: $monitor.showCodex)
             ProviderToggleRow(provider: .cursor, detail: "U", isOn: $monitor.showCursor)
             ProviderToggleRow(provider: .grokBot, detail: "G", isOn: $monitor.showGrokBot)
+            ProviderToggleRow(provider: .antigravity, detail: "A", isOn: $monitor.showAntigravity)
         } header: {
             Text("顯示的服務")
         } footer: {
@@ -676,7 +677,7 @@ private struct BarsStylePreview: View {
 /// there are any, otherwise a plausible sample.
 extension UsageMonitor {
     var menuBarPreviewProviders: [ProviderKind] {
-        let enabled = [(ProviderKind.claudeCode, showClaude), (.codex, showCodex), (.cursor, showCursor), (.grokBot, showGrokBot)]
+        let enabled = [(ProviderKind.claudeCode, showClaude), (.codex, showCodex), (.cursor, showCursor), (.grokBot, showGrokBot), (.antigravity, showAntigravity)]
             .filter(\.1).map(\.0)
         return enabled.isEmpty ? [.claudeCode] : enabled
     }
@@ -686,7 +687,7 @@ extension UsageMonitor {
         if let live = snapshot.metric(for: provider), live.usedPercent != nil {
             return live
         }
-        let samples: [Double] = [37, 12, 64, 8]
+        let samples: [Double] = [37, 12, 64, 8, 24]
         return UsageMetric(
             provider: provider,
             usedPercent: samples[index % samples.count],
@@ -755,7 +756,7 @@ struct AIToolsQuickSetupSection: View {
         } header: {
             Text("AI 工具")
         } footer: {
-            Text("把找到的工具放進選單列和面板，裝好 Claude Code 的 statusLine 備援；Cursor 與 Grok Bot 需要時會開登入視窗。不會改動你已有的其他 statusLine。")
+            Text("把找到的工具放進選單列和面板，裝好 Claude Code 的 statusLine 備援；Cursor 與 Grok Bot 需要時會開登入視窗。Antigravity 需要 agy CLI 1.5.22 以上。不會改動你已有的其他 statusLine。")
                 .font(.caption)
         }
         .task { await detect() }
@@ -765,13 +766,14 @@ struct AIToolsQuickSetupSection: View {
     }
 
     private enum ToolState {
-        case notInstalled, ready, needsSignIn
+        case notInstalled, ready, needsSignIn, needsCLI
 
         var text: String {
             switch self {
             case .notInstalled: "未安裝"
             case .ready: "已找到"
             case .needsSignIn: "需要登入 Cursor"
+            case .needsCLI: "需要 agy CLI"
             }
         }
     }
@@ -794,11 +796,16 @@ struct AIToolsQuickSetupSection: View {
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 4) {
-                Image(systemName: state == .ready ? "checkmark.circle.fill" : state == .needsSignIn ? "person.crop.circle.badge.exclamationmark" : "minus.circle")
+                Image(systemName: state == .ready ? "checkmark.circle.fill"
+                      : state == .needsSignIn ? "person.crop.circle.badge.exclamationmark"
+                      : state == .needsCLI ? "terminal"
+                      : "minus.circle")
                 Text(state.text)
             }
             .font(.callout)
-            .foregroundStyle(state == .ready ? Color.accentColor : state == .needsSignIn ? PeluTheme.amber : .secondary)
+            .foregroundStyle(state == .ready ? Color.accentColor
+                             : (state == .needsSignIn || state == .needsCLI) ? PeluTheme.amber
+                             : .secondary)
         }
     }
 
@@ -812,6 +819,9 @@ struct AIToolsQuickSetupSection: View {
         case .grokBot:
             guard detection.grokBotInstalled else { return .notInstalled }
             return hasCursorAccess(.grokBot) ? .ready : .needsSignIn
+        case .antigravity:
+            guard detection.antigravityInstalled else { return .notInstalled }
+            return detection.antigravityCLIInstalled ? .ready : .needsCLI
         }
     }
 
@@ -821,7 +831,10 @@ struct AIToolsQuickSetupSection: View {
     }
 
     private func installed(in detection: ProviderDetector.Result) -> [ProviderKind] {
-        ProviderKind.allCases.filter { state(of: $0, in: detection) != .notInstalled }
+        ProviderKind.allCases.filter {
+            let state = state(of: $0, in: detection)
+            return state == .ready || state == .needsSignIn
+        }
     }
 
     private func isShown(_ provider: ProviderKind) -> Bool {
@@ -830,6 +843,7 @@ struct AIToolsQuickSetupSection: View {
         case .codex: monitor.showCodex
         case .cursor: monitor.showCursor
         case .grokBot: monitor.showGrokBot
+        case .antigravity: monitor.showAntigravity
         }
         return menuBar && panelProviders.includes(provider)
     }
@@ -852,6 +866,7 @@ struct AIToolsQuickSetupSection: View {
         monitor.showCodex = tools.contains(.codex)
         monitor.showCursor = tools.contains(.cursor)
         monitor.showGrokBot = tools.contains(.grokBot)
+        monitor.showAntigravity = tools.contains(.antigravity)
         panelProviders = MacPanelProviders(rawValue: tools.map(\.rawValue).joined(separator: ","))
 
         var notes: [String] = []

@@ -501,6 +501,10 @@ public struct PeluMacAnalysisView: View {
             section("每週額度", caption: "Grok Bot 每週重置，和 Cursor 方案額度分開計算，透過這台 Mac 上 Cursor 登入的帳號讀取。") {
                 periodRow(metric, label: "本週", now: now)
             }
+        case .antigravity:
+            section("配額視窗", caption: "Antigravity 的 Gemini 與 Claude／GPT 模型群組各有 5 小時與每週額度；這裡顯示每個週期中最吃緊的一組，資料來自 agy CLI。") {
+                periodRow(metric, label: "5 小時", now: now)
+            }
         case .claudeCode:
             if let context = metric?.contextWindowPercent {
                 section("目前對話的 Context", caption: "最近一次終端機工作階段的對話長度占 Context 上限多少，滿了 Claude Code 會壓縮對話。和帳號額度無關。") {

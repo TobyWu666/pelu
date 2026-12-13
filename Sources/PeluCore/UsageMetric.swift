@@ -135,7 +135,7 @@ public struct UsageMetric: Codable, Equatable, Sendable, Identifiable {
             return self
         }
 
-        let status: UsageStatus? = provider == .cursor
+        let status: UsageStatus? = (provider == .cursor || provider == .antigravity)
             ? UsageStatus.from(percent: [resolvedPrimary, resolvedWeekly].compactMap { $0 }.max())
             : nil
         return UsageMetric(

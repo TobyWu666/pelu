@@ -108,8 +108,8 @@ public struct PeluMacDashboardView: View {
         }
     }
 
-    /// Cursor and Grok Bot only appear once the Mac reports them; Claude and
-    /// Codex keep a placeholder so a missing source reads as "no data".
+    /// Cursor, Grok Bot and Antigravity only appear once the Mac reports them;
+    /// Claude and Codex keep a placeholder so a missing source reads as "no data".
     private var visibleMetrics: [UsageMetric] {
         let metrics = ProviderKind.allCases
             .filter { panelProviders.includes($0) }

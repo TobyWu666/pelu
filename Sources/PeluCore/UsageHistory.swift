@@ -88,7 +88,7 @@ public extension UsageHistory {
                     switch metric.provider {
                     case .claudeCode: cumulative = metric.costTodayUSD
                     case .codex: cumulative = metric.tokenUsage.map(CodexPricing.estimateUSD(for:))
-                    case .cursor, .grokBot: continue
+                    case .cursor, .grokBot, .antigravity: continue
                     }
                     var delta: Decimal = 0
                     if let cumulative {
