@@ -15,6 +15,10 @@ enum ProviderDetector {
         var cursorInstalled = false
         /// Grok Bot's app data folder exists.
         var grokBotInstalled = false
+        /// Antigravity's app or CLI data folder exists.
+        var antigravityInstalled = false
+        /// `agy` 1.5.22+ is installed; quota needs the documented CLI.
+        var antigravityCLIInstalled = false
 
         /// True when at least one provider can be tracked. If false, the app
         /// has nothing to show.
@@ -50,6 +54,11 @@ enum ProviderDetector {
 
         let claudeInstalled = fm.fileExists(atPath: claudeDir.path)
         let codexInstalled = fm.fileExists(atPath: codexDir.path)
+        let antigravityCLIInstalled = AntigravityUsageClient.locateBinary() != nil
+        let antigravityInstalled = antigravityCLIInstalled || ["antigravity", "antigravity-cli", "antigravity-ide"]
+            .contains { fm.fileExists(atPath: home.appendingPathComponent(".gemini/\($0)").path) }
+            || fm.fileExists(atPath: "/Applications/Antigravity.app")
+            || fm.fileExists(atPath: home.appendingPathComponent("Applications/Antigravity.app").path)
 
         let hookState: HookState
         if !claudeInstalled {
@@ -65,7 +74,9 @@ enum ProviderDetector {
             codexBinarySource: detectCodexBinarySource(),
             python3Available: detectPython3(),
             cursorInstalled: fm.fileExists(atPath: home.appendingPathComponent("Library/Application Support/Cursor").path),
-            grokBotInstalled: fm.fileExists(atPath: home.appendingPathComponent("Library/Application Support/Grok Bot").path)
+            grokBotInstalled: fm.fileExists(atPath: home.appendingPathComponent("Library/Application Support/Grok Bot").path),
+            antigravityInstalled: antigravityInstalled,
+            antigravityCLIInstalled: antigravityCLIInstalled
         )
     }
 

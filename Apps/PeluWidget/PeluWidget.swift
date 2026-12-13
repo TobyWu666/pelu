@@ -127,6 +127,7 @@ private extension ProviderKind {
         case .codex:      "Codex"
         case .cursor:     "Cursor"
         case .grokBot:    "GrokBot"
+        case .antigravity: "Agy"
         }
     }
 }

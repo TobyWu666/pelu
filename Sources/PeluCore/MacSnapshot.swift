@@ -46,9 +46,9 @@ public struct AggregateSnapshot: Codable, Equatable, Sendable {
     }
 
     /// Composite snapshot for Dashboard, Widget, and Live Activity. Claude
-    /// retains the conservative highest-usage behavior. Codex, Cursor and Grok
-    /// Bot quota is account-wide, so choosing an older higher number leaves the UI stuck
-    /// above a later reset; choose the newest measurement instead.
+    /// retains the conservative highest-usage behavior. Codex, Cursor, Grok Bot
+    /// and Antigravity quota is account-wide, so choosing an older higher number
+    /// leaves the UI stuck above a later reset; choose the newest measurement instead.
     public var displaySnapshot: UsageSnapshot? {
         displaySnapshot(at: Date())
     }

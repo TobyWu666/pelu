@@ -5,6 +5,7 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable, Identifiable 
     case codex
     case cursor
     case grokBot = "grok_bot"
+    case antigravity
 
     public var id: String { rawValue }
 
@@ -18,6 +19,8 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable, Identifiable 
             "Cursor"
         case .grokBot:
             "Grok Bot"
+        case .antigravity:
+            "Antigravity"
         }
     }
 
@@ -31,6 +34,8 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable, Identifiable 
             "Cursor"
         case .grokBot:
             "GrokBot"
+        case .antigravity:
+            "Agy"
         }
     }
 
@@ -45,6 +50,8 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable, Identifiable 
             "U"
         case .grokBot:
             "G"
+        case .antigravity:
+            "A"
         }
     }
 
@@ -58,6 +65,8 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable, Identifiable 
             "CursorIcon"
         case .grokBot:
             "GrokBotIcon"
+        case .antigravity:
+            "AntigravityIcon"
         }
     }
 

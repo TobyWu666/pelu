@@ -22,7 +22,7 @@
 - **斷線提示**：超過 5 分鐘沒收到新資料會在 header 顯示「斷線」狀態
 
 ### PeluMac
-- Menu bar 常駐 app,可選擇是否顯示 Claude / Codex 百分比數字
+- Menu bar 常駐 app,可選擇是否顯示 Claude / Codex / Cursor / Grok Bot / Antigravity 百分比數字
 - 第一次啟動時偵測 iCloud、Claude Code、Codex 並引導安裝 statusLine hook
 - 獨立 Settings 視窗,支援 Sparkle 自動更新
 - 自動讀取本機用量並寫入 CloudKit
@@ -68,8 +68,11 @@
 |---|---|---|
 | Claude Code | Pelu 安裝的 statusLine hook 寫進 `~/.claude/usag-status.json` | — |
 | Codex | `codex app-server` JSON-RPC `account/rateLimits/read`（官方 quota） | `~/.codex/sessions/*.jsonl` 推算 |
+| Cursor | `GET https://cursor.com/api/usage-summary` | Pelu 內建登入視窗 |
+| Grok Bot | `POST https://api2.cursor.sh/aiserver.v1.DashboardService/GetSandUsageStatus` | 透過 Cursor 帳號 |
+| Antigravity | `agy usage --json`（官方 CLI，v1.5.22+） | — |
 
-Codex RPC 會優先使用 ChatGPT／Codex 桌面 app 內附的 binary(`/Applications/ChatGPT.app` 或 `/Applications/Codex.app` 的 `Contents/Resources/codex`),不需要使用者另外裝 CLI。
+Codex RPC 會優先使用 ChatGPT／Codex 桌面 app 內附的 binary(`/Applications/ChatGPT.app` 或 `/Applications/Codex.app` 的 `Contents/Resources/codex`),不需要使用者另外裝 CLI。Antigravity 則由 Pelu 執行官方 `agy` CLI 讀取，agy 自己使用自己的登入；Pelu 不讀它的憑證檔，也不會代為登入。
 
 ### 認證
 
@@ -91,6 +94,7 @@ Codex RPC 會優先使用 ChatGPT／Codex 桌面 app 內附的 binary(`/Applicat
 - **資料只存在使用者自己的 iCloud Private Database**,Pelu 開發者沒有任何技術手段可以存取
 - 沒有 Pelu 後端伺服器、沒有第三方分析、沒有廣告 SDK
 - PeluMac 會讀取 Claude Code 存在 Keychain 的登入 token，只用來向 Anthropic 查詢你自己的用量（首次會跳出 macOS 授權視窗）；token 只會送往 Anthropic，不會儲存或送到其他地方
+- Antigravity 用量只透過官方 `agy usage --json` 讀取，agy 自己使用自己的登入；Pelu 不讀 `~/.gemini` 憑證、不呼叫 Google 內部配額端點，也不會把憑證或用量送到 Pelu 或第三方伺服器
 - 詳細隱私政策:<https://pelu.wutoby.com/privacy.html>
 
 ---

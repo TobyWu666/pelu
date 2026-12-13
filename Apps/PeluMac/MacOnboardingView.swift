@@ -173,7 +173,7 @@ private struct WhatsNewPage: View {
 
     private var primaryMetric: UsageMetric? {
         guard let live else { return nil }
-        return [ProviderKind.claudeCode, .codex, .cursor, .grokBot]
+        return [ProviderKind.claudeCode, .codex, .cursor, .grokBot, .antigravity]
             .compactMap { live.metric(for: $0)?.effective() }
             .first { $0.usedPercent != nil }
     }
@@ -305,7 +305,7 @@ private struct WelcomePage: View {
                 .font(.system(size: 28, weight: .semibold))
                 .padding(.top, 26)
                 .reveal(shown, order: 6)
-            Text("把 Claude Code、Codex、Cursor 的用量放在選單列，\n同步到你的 iPhone。")
+            Text("把 Claude Code、Codex、Cursor、Antigravity 的用量放在選單列，\n同步到你的 iPhone。")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -353,19 +353,22 @@ private struct ProvidersPage<Dots: View>: View {
                         Button("登入") { CursorSignInWindow.shared.show() }
                     }
                 }
-                row(.grokBot, detail: "登入 Cursor 後一起讀取", order: 5, divider: false) {
+                row(.grokBot, detail: "登入 Cursor 後一起讀取", order: 5, divider: true) {
                     if cursorSignedIn {
                         detected(true)
                     } else {
                         Text("—").foregroundStyle(.tertiary)
                     }
                 }
+                row(.antigravity, detail: detection.antigravityCLIInstalled ? "agy CLI 額度" : "需安裝 agy CLI 1.5.22+", order: 6, divider: false) {
+                    detected(detection.antigravityCLIInstalled)
+                }
             }
             .padding(.horizontal, 14)
             .onboardingCard()
             .padding(.top, 18)
 
-            if !detection.hasAnyProvider && !cursorSignedIn {
+            if !detection.hasAnyProvider && !cursorSignedIn && !detection.antigravityInstalled {
                 Label("還沒找到 Claude Code 或 Codex。裝好後 Pelu 會自動開始讀取。", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(PeluTheme.amber)

@@ -38,6 +38,9 @@ final class UsageMonitor: @unchecked Sendable {
     var showGrokBot: Bool {
         didSet { UserDefaults.standard.set(showGrokBot, forKey: "pelu.menubar.showGrokBot") }
     }
+    var showAntigravity: Bool {
+        didSet { UserDefaults.standard.set(showAntigravity, forKey: "pelu.menubar.showAntigravity") }
+    }
     /// "text" (C 37%) or "rings" (`MenuBarRings`).
     var menuBarStyle: String {
         didSet { UserDefaults.standard.set(menuBarStyle, forKey: "pelu.menubar.style") }
@@ -61,6 +64,7 @@ final class UsageMonitor: @unchecked Sendable {
     private let grokBotClient = GrokBotUsageClient(
         clientVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
     )
+    private let antigravityClient = AntigravityUsageClient()
     private let codexReader = CodexJSONLReader()
     private let claudeCostReader = ClaudeCostReader()
     private let codexCostReader = CodexCostReader()
@@ -98,12 +102,20 @@ final class UsageMonitor: @unchecked Sendable {
         showCodex  = ud.object(forKey: "pelu.menubar.showCodex")  as? Bool ?? false
         showCursor = ud.object(forKey: "pelu.menubar.showCursor") as? Bool ?? false
         showGrokBot = ud.object(forKey: "pelu.menubar.showGrokBot") as? Bool ?? false
+        showAntigravity = ud.object(forKey: "pelu.menubar.showAntigravity") as? Bool ?? false
         // A panel list saved before Grok Bot existed can't have opted out of it.
         if !ud.bool(forKey: "pelu.mac.panelProviders.grokBotAdded") {
             if let saved = ud.string(forKey: "pelu.mac.panelProviders") {
                 ud.set(MacPanelProviders(rawValue: saved).setting(.grokBot, visible: true).rawValue, forKey: "pelu.mac.panelProviders")
             }
             ud.set(true, forKey: "pelu.mac.panelProviders.grokBotAdded")
+        }
+        // Same for Antigravity.
+        if !ud.bool(forKey: "pelu.mac.panelProviders.antigravityAdded") {
+            if let saved = ud.string(forKey: "pelu.mac.panelProviders") {
+                ud.set(MacPanelProviders(rawValue: saved).setting(.antigravity, visible: true).rawValue, forKey: "pelu.mac.panelProviders")
+            }
+            ud.set(true, forKey: "pelu.mac.panelProviders.antigravityAdded")
         }
         menuBarStyle = ud.string(forKey: "pelu.menubar.style") ?? "text"
         menuBarClassicColors = ud.bool(forKey: "pelu.menubar.classicColors")
@@ -141,6 +153,9 @@ final class UsageMonitor: @unchecked Sendable {
             self?.refresh()
         }
         grokBotClient.onUpdate = { [weak self] in
+            self?.refresh()
+        }
+        antigravityClient.onUpdate = { [weak self] in
             self?.refresh()
         }
 
@@ -260,6 +275,10 @@ final class UsageMonitor: @unchecked Sendable {
         if self.grokBotClient.isAvailable {
             self.grokBotClient.refreshIfDue()
             if let grokBot = self.grokBotClient.currentMetric() { metrics.append(grokBot) }
+        }
+        if self.antigravityClient.isAvailable {
+            self.antigravityClient.refreshIfDue()
+            if let antigravity = self.antigravityClient.currentMetric() { metrics.append(antigravity) }
         }
         let snap = UsageSnapshot(
             generatedAt: Date(),
@@ -577,7 +596,7 @@ struct PeluMacApp: App {
     }
 
     private var menuBarProviders: [ProviderKind] {
-        [(ProviderKind.claudeCode, monitor.showClaude), (.codex, monitor.showCodex), (.cursor, monitor.showCursor), (.grokBot, monitor.showGrokBot)]
+        [(ProviderKind.claudeCode, monitor.showClaude), (.codex, monitor.showCodex), (.cursor, monitor.showCursor), (.grokBot, monitor.showGrokBot), (.antigravity, monitor.showAntigravity)]
             .filter(\.1).map(\.0)
     }
 
@@ -617,8 +636,8 @@ struct PeluMacApp: App {
     }
 
     private func uploadSnapshotToCloud(_ snapshot: UsageSnapshot) {
-        // iOS 1.1 picks the newest Codex / Cursor / Grok Bot reading across Macs, where a
-        // placeholder would beat another Mac's real one; only measured readings leave.
+        // iOS 1.1 picks the newest Codex / Cursor / Grok Bot / Antigravity reading across
+        // Macs, where a placeholder would beat another Mac's real one; only measured readings leave.
         let uploaded = UsageSnapshot(
             id: snapshot.id,
             generatedAt: snapshot.generatedAt,

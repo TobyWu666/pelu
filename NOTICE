@@ -4,3 +4,6 @@ The Pelu source is released under the MIT License. See LICENSE.
 
 This project bundles the Source Han Serif TC font (Bold) by Adobe.
 See Apps/Pelu/Resources/Fonts/LICENSE.txt for its SIL Open Font License 1.1 terms.
+
+The Antigravity provider icon is derived from the Antigravity logo in
+lobe-icons (MIT, Copyright (c) 2023 LobeHub), rendered from assets/antigravity.svg.
